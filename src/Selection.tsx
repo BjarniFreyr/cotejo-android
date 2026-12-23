@@ -60,7 +60,7 @@ export function Selection({ box, gesture, book, geometry, color, selected, onMar
   const [chosen, setChosen] = useState<Range | null>(null);
   const [adjusted, setAdjusted] = useState<Range | null>(null); // the highlight, while a handle moves
   const [moving, setMoving] = useState(false);
-  const passage = chosen ?? (selected && rangeOfMark(book.contents, selected.key));
+  const passage = chosen ?? (selected && !selected.embedded ? rangeOfMark(book.contents, selected.key) : null);
   const bar = useRef<HTMLDivElement>(null);
 
   const scaleOf = (page: Page) => geometry.width / book.sizes[page.page_num - 1].width;

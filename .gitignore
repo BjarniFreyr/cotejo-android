@@ -7,3 +7,8 @@ dist/
 # Notes of whoever develops it, which stay in their computer.
 PLANO.md
 CLAUDE.md
+# The prototype that came from Stacks, already built.
+arquivo/
+# What `bun run pack` makes.
+livros/
+__pycache__/

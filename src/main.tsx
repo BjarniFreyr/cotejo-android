@@ -6,14 +6,17 @@ import type { Citation } from './types';
 import { beginningOf, citedKey, passageOf } from './text';
 import { Book, Mark, Touched, openBook, touch } from './book';
 import { Library, said } from './Library';
-import { COLORS, findMark, newKey, newMark, onText, savedOf, textOf, withChanges } from './marks';
+import { COLORS, completed, findMark, lostFrom, newKey, newMark, onText, statesOf, textOf, withChanges, withZotero } from './marks';
 import { Pages, Target } from './Pages';
 import { Selection } from './Selection';
 import { watchVersions } from './pwa';
-import { Change, Saved, Shelved, allBooks, changesOf, fileOf, keepChange, setSetting, setting, updateBook } from './store';
+import { merge, nextChange } from './states';
+import { nowReading, startSync, syncSoon, watch } from './sync';
+import { Stuck, Zotero, isStuck } from './Zotero';
+import { Change, Saved, Shelved, There, allBooks, complete, fileOf, isWaiting, keepMark, kept, setSetting, setting, updateBook } from './store';
 import { PDFDocumentProxy, openPdf } from './pdf';
 
-interface Opened { doc: PDFDocumentProxy; book: Book | null; changes: Map<string, Change>; shelved: Shelved; warning: string; bytesRead: () => number; ms: number }
+interface Opened { doc: PDFDocumentProxy; book: Book | null; changes: Change[]; there: There[]; shelved: Shelved; warning: string; bytesRead: () => number; ms: number }
 
 const mb = (bytes: number) => `${(bytes / 2 ** 20).toFixed(1).replace('.', ',')} MB`;
 /** The clipboard proper may be refused. */
@@ -32,20 +35,22 @@ async function copy(text: string) {
 
 async function openShelved(shelved: Shelved): Promise<Opened> {
   const start = performance.now();
-  const [pdf, pack, changes] = await Promise.all([fileOf(shelved.id, 'pdf'), shelved.packSize ? fileOf(shelved.id, 'stacks') : null, changesOf(shelved.id)]);
+  const [pdf, pack] = await Promise.all([fileOf(shelved.id, 'pdf'), shelved.packSize ? fileOf(shelved.id, 'stacks') : null]);
   const book = pack && await openBook(pack);
+  // A safety copy may have brought back changes from before the package had what Zotero needs.
+  if (book?.made) await complete(shelved.id, completed(book.contents, (await kept(shelved.id)).changes));
+  const { changes, there } = await kept(shelved.id);
   const { doc, bytesRead } = await openPdf(pdf, (e) => alert(`Não consegui ler o PDF: ${said(e)}. Feche o livro e abra-o de novo.`));
   if (book && book.sizes.length !== doc.numPages) {
     doc.loadingTask.destroy();
     throw new Error(`O pacote é de outro arquivo: tem ${book.sizes.length} páginas, e o PDF tem ${doc.numPages}.`);
   }
-  const known = new Set(book?.contents.flatMap((p) => p.highlights.map((m) => m.key)));
-  const lost = book ? changes.filter((c) => c.was && !known.has(c.key)).length : 0;
+  const lost = book ? lostFrom(book.contents, new Map(changes.map((c) => [c.key, c]))).size : 0;
   const warning = [
     book && book.file.size !== pdf.size && 'O PDF não é igual ao que o Stacks leu. As marcas podem estar fora do lugar.',
     lost > 0 && `Você mudou ${lost === 1 ? 'um destaque que não está' : `${lost} destaques que não estão`} mais neste pacote. O que você fez continua guardado, mas não aparece.`,
   ].filter(Boolean).join(' ');
-  return { doc, book, changes: new Map(changes.map((c) => [c.key, c])), shelved, bytesRead, warning, ms: performance.now() - start };
+  return { doc, book, changes, there, shelved, bytesRead, warning, ms: performance.now() - start };
 }
 
 function App() {
@@ -69,6 +74,7 @@ function App() {
   };
   useEffect(() => {
     watchVersions((apply) => setUpdate(() => apply));
+    startSync();
     (async () => {
       const id = await setting('reading');
       const book = id && (await allBooks()).find((b) => b.id === id);
@@ -81,15 +87,22 @@ function App() {
   return wait ? <p className="min-h-dvh flex items-center justify-center text-muted text-base">Abrindo…</p> : <Library problem={problem} update={update} onOpen={open} />;
 }
 
-type Side = 'cited' | 'outline' | 'measures' | null;
+type Side = 'cited' | 'outline' | 'zotero' | 'measures' | null;
 
 function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   const { doc, shelved } = opened;
-  const [changes, setChanges] = useState(opened.changes);
-  const pages = useMemo(() => withChanges(opened.book?.contents ?? [], changes), [opened, changes]);
+  const [changes, setChanges] = useState(() => new Map(opened.changes.map((c) => [c.key, c])));
+  /** What Zotero had when it was last asked, or null if it never was: then the highlights are those of the package. */
+  const [there, setThere] = useState(() => (shelved.zotero?.at ? { marks: opened.there, at: shelved.zotero.at } : null));
+  const base = useMemo(() => {
+    const contents = opened.book?.contents ?? [];
+    return there ? withZotero(contents, there.marks, (opened.book?.made ?? '') > there.at) : contents;
+  }, [opened, there]);
+  const pages = useMemo(() => withChanges(base, changes), [base, changes]);
+  const states = useMemo(() => statesOf(pages), [pages]);
   const book = useMemo(() => opened.book && { ...opened.book, contents: pages }, [opened, pages]);
-  /** How each highlight was before it was changed, since the book was opened. */
-  const [past, setPast] = useState<{ key: string; before: Change | undefined; what: string }[]>([]);
+  /** How each highlight was before and after it was changed, since the book was opened. */
+  const [past, setPast] = useState<{ key: string; before: Saved | null; after: Saved | null; what: string }[]>([]);
   const [trouble, setTrouble] = useState('');
   const [color, setColor] = useState(COLORS[0][0]);
   const [notice, setNotice] = useState('');
@@ -111,21 +124,50 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   const label = sizes[page - 1]?.label;
 
   /** What is seen and what is kept change together. */
-  const put = (key: string, change: Change | undefined) => {
+  const written = useRef(0);
+  const put = (key: string, now: Saved | null) => {
+    const known = there?.marks.find((t) => t.key === key);
+    const about = { book: shelved.id, key, was: statesOf(base).get(key) ?? null, trashed: !!known?.trashed };
     const next = new Map(changes);
+    const change = nextChange(changes.get(key), about, now);
     if (change) next.set(key, change); else next.delete(key);
     setChanges(next);
-    keepChange(shelved.id, key, change).then(() => setTrouble(''), (e) => setTrouble(`Não consegui guardar o destaque: ${said(e)}. Ele vai se perder se você fechar o livro.`));
+    written.current++;
+    keepMark(about, now).then(() => { setTrouble(''); syncSoon(); }, (e) => setTrouble(`Não consegui guardar o destaque: ${said(e)}. Ele vai se perder se você fechar o livro.`));
   };
   /** A highlight becomes this, or goes away. Writing a comment is one step for undoing, however many letters it has. */
   const change = (key: string, now: Saved | null, what: string) => {
-    const before = changes.get(key);
     const last = past.at(-1);
-    if (what !== 'comment' || last?.what !== what || last.key !== key) setPast([...past, { key, before, what }]);
-    const was = before ? before.was : savedOf(pages, key);
-    put(key, was || now ? { book: shelved.id, key, was, now, at: new Date().toISOString() } : undefined);
+    if (what === 'comment' && last?.what === what && last.key === key) setPast([...past.slice(0, -1), { ...last, after: now }]);
+    else setPast([...past, { key, before: states.get(key) ?? null, after: now, what }]);
+    put(key, now);
   };
-  const undo = () => { const { key, before } = past.at(-1)!; put(key, before); setPast(past.slice(0, -1)); };
+  /** Takes back what a change did, and only that: what came later from Zotero to the same highlight stays. */
+  const undo = () => {
+    const { key, before, after } = past.at(-1)!;
+    const now = states.get(key);
+    put(key, before && after && now ? merge(after, before, now)[0] : before);
+    setPast(past.slice(0, -1));
+  };
+  useEffect(() => {
+    let gone = false;
+    const reload = async () => {
+      for (;;) {
+        const turn = written.current;
+        const [{ changes, there }, book] = [await kept(shelved.id), (await allBooks()).find((b) => b.id === shelved.id)];
+        if (gone) return;
+        if (turn !== written.current) continue; // the user did something meanwhile, which this does not have
+        setChanges(new Map(changes.map((c) => [c.key, c])));
+        if (book?.zotero?.at) setThere({ marks: there, at: book.zotero.at });
+        return;
+      }
+    };
+    const stop = watch((id) => { if (id === shelved.id) reload().catch(() => {}); });
+    nowReading(shelved.id);
+    return () => { gone = true; stop(); nowReading(''); };
+  }, []);
+  const waiting = useMemo(() => [...changes.values()].filter(isWaiting).length, [changes]);
+  const stuck = useMemo(() => [...changes.values()].filter(isStuck).length, [changes]);
 
   // Where the reading is, kept a little after it changes, and at once when the program leaves the screen: Android may close it there.
   const reading = useRef({ place: shelved.place, zoom: shelved.zoom, timer: 0 });
@@ -161,6 +203,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
         <button className="btn" aria-label="Aumentar" onClick={() => setZoom((z) => Math.min(4, z * 1.2))}>+</button>
         {book && <button className="btn" aria-pressed={side === 'cited'} onClick={() => show('cited')}>Citações</button>}
         {!!book?.outline.length && <button className="btn" aria-pressed={side === 'outline'} onClick={() => show('outline')}>Sumário</button>}
+        {book && <button className="btn" aria-pressed={side === 'zotero'} onClick={() => show('zotero')}>Zotero{waiting > 0 && ` · ${waiting}`}{stuck > 0 && <span className="text-[#ffb4b4]"> · {stuck} para escolher</span>}</button>}
         <button className="btn" aria-pressed={side === 'measures'} onClick={() => show('measures')}>Medidas</button>
       </header>
       {opened.warning && <p className="error !my-0 !rounded-none">{opened.warning}</p>}
@@ -172,16 +215,17 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
           onTouch={(content, x, y, scale) => { const t = touch(book!, content, x, y, 18 / scale); setTouched(t); if (t) setSide('cited'); }}
           over={(box, gesture, geometry) => book && (
             <Selection box={box} gesture={gesture} book={book} geometry={geometry} color={color} selected={touched?.mark ? findMark(pages, touched.mark) : null}
-              onAdjust={(key, range) => { const { text, places } = newMark(pages, range, 'highlight', color); change(key, { ...savedOf(pages, key)!, text, places }, 'adjust'); }}
+              onAdjust={(key, range) => { const { kind: _, color: __, comment: ___, tags: ____, ...passage } = newMark(pages, range, 'highlight', color); change(key, { ...states.get(key)!, ...passage }, 'adjust'); }}
               onMark={(range, kind, c) => { change(newKey(), newMark(pages, range, kind, c), 'add'); setColor(c); setTouched((t) => (t?.mark ? null : t)); }}
               onCopy={(range) => copy(textOf(pages, range)).then((done) => setNotice(done ? 'Trecho copiado' : 'Não consegui copiar o trecho'))} />
           )} />
         {side && (
           <aside className="landscape:w-[360px] landscape:border-l portrait:h-[38%] portrait:border-t border-line bg-card overflow-y-auto p-4 shrink-0">
             {side === 'outline' ? book!.outline.map((o, i) => <button key={i} className="row block w-full text-left py-2 text-sm" style={{ paddingLeft: o.level * 12 }} onClick={() => go(o.page_num)}>{o.title}</button>)
+              : side === 'zotero' ? <Zotero book={shelved.id} />
               : side === 'measures' ? <Measures opened={opened} drawn={drawn.current} />
-              : touched ? <Detail book={book!} touched={touched}
-                  onMark={(key, what) => { change(key, what && { ...savedOf(pages, key)!, ...what }, what?.comment === undefined ? 'change' : 'comment'); if (what?.color) setColor(what.color); }}
+              : touched ? <Detail book={book!} touched={touched} changes={changes}
+                  onMark={(key, what) => { change(key, what && { ...states.get(key)!, ...what }, what?.comment === undefined ? 'change' : 'comment'); if (what?.color) setColor(what.color); }}
                   onGo={go} onChoose={(c) => setTouched(ofCitation(book!, c))} onClose={() => setTouched(null)} />
               : <List citations={here} onChoose={(c) => { setTouched(ofCitation(book!, c)); }} />}
           </aside>
@@ -215,11 +259,18 @@ function List({ citations, onChoose }: { citations: Citation[]; onChoose: (c: Ci
 
 type MarkChange = Partial<Pick<Mark, 'kind' | 'color' | 'comment'>> | null;
 
-function MarkForm({ mark, onChange }: { mark: Mark; onChange: (change: MarkChange) => void }) {
+function MarkForm({ mark, stuck, onChange }: { mark: Mark; stuck: Change | undefined; onChange: (change: MarkChange) => void }) {
+  if (mark.embedded) return (
+    <section className="border-l-4 pl-3 space-y-2" style={{ borderColor: mark.color }}>
+      <p className="quote">{mark.text}</p>
+      {mark.comment && <p className="text-sm whitespace-pre-line break-words">{mark.comment}</p>}
+      <p className="text-xs text-muted">Este destaque está dentro do arquivo PDF, feito em outro programa, e não pode ser mudado aqui. No Zotero do computador, abra o PDF e use Arquivo → Importar anotações.</p>
+    </section>
+  );
   return (
     <section className="border-l-4 pl-3 space-y-2" style={{ borderColor: mark.color }}>
       <p className="text-xs text-muted">Seu destaque{mark.tags.length ? ` · ${mark.tags.join(', ')}` : ''}</p>
-      {mark.text && <p className="quote">{mark.text}</p>}
+      {stuck ? <Stuck change={stuck} /> : mark.text && <p className="quote">{mark.text}</p>}
       <div className="flex flex-wrap" role="group" aria-label="Cor">
         {COLORS.map(([c, name]) => (
           <button key={c} className="w-1/8 h-10 flex items-center justify-center" aria-label={`Mudar para ${name}`} aria-pressed={mark.color === c} onClick={() => mark.color !== c && onChange({ color: c })}>
@@ -236,15 +287,16 @@ function MarkForm({ mark, onChange }: { mark: Mark; onChange: (change: MarkChang
   );
 }
 
-function Detail({ book, touched: { citations, note, mark: markKey }, onMark, onGo, onChoose, onClose }: { book: Book; touched: Touched; onMark: (key: string, change: MarkChange) => void; onGo: (page: number, offset: number | null) => void; onChoose: (c: Citation) => void; onClose: () => void }) {
+function Detail({ book, touched: { citations, note, mark: markKey }, changes, onMark, onGo, onChoose, onClose }: { book: Book; touched: Touched; changes: Map<string, Change>; onMark: (key: string, change: MarkChange) => void; onGo: (page: number, offset: number | null) => void; onChoose: (c: Citation) => void; onClose: () => void }) {
   const mark = markKey === null ? null : findMark(book.contents, markKey);
+  const change = markKey === null ? undefined : changes.get(markKey);
   const one = citations.length === 1 ? citations[0] : null;
   const same = one ? book.citations.filter((c) => c.id !== one.id && citedKey(c) === citedKey(one)) : [];
   const passage = one && passageOf(one);
   return (
     <div className="space-y-4">
       <button className="btn !py-2 !text-sm" onClick={onClose}>← Citações da página</button>
-      {mark && <MarkForm key={mark.key} mark={mark} onChange={(what) => onMark(mark.key, what)} />}
+      {mark && <MarkForm key={mark.key} mark={mark} stuck={change && isStuck(change) ? change : undefined} onChange={(what) => onMark(mark.key, what)} />}
       {markKey !== null && !mark && <p className="text-sm text-muted">Destaque excluído.</p>}
       {citations.map((c) => <button key={c.id} className="row block w-full text-left" disabled={!!one} onClick={() => onChoose(c)}><Cited c={c} /></button>)}
       {note && (
@@ -284,6 +336,7 @@ function Measures({ opened, drawn }: { opened: Opened; drawn: { page: number; ms
   const slowest = drawn.reduce((a, b) => (b.ms > a.ms ? b : a), { page: 0, ms: 0 });
   const text = [
     `Arquivo: ${mb(opened.shelved.pdfSize)}, ${opened.doc.numPages} páginas${opened.book ? `, ${opened.book.citations.length} citações` : ', sem pacote'}`,
+    opened.book?.made ? `Pacote feito em ${new Date(opened.book.made).toLocaleString('pt-BR')}, leitura ${opened.book.reading! + 1} do Stacks` : '',
     `Abrir: ${(opened.ms / 1000).toFixed(1)} s`,
     `Lido do arquivo até agora: ${mb(opened.bytesRead())}`,
     times.length ? `Desenhar uma página: ${Math.round(times[times.length >> 1])} ms no meio, ${Math.round(slowest.ms)} ms na mais lenta (${slowest.page}); ${times.length} desenhadas` : '',

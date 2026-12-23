@@ -1,0 +1,132 @@
+import { useEffect, useState } from 'react';
+import { said } from './Library';
+import { UNITS, merge } from './states';
+import { Account, Change, Saved, Shelved, allBooks, allChanges, canGo, decide, isWaiting, setSetting, setting } from './store';
+import { connect, sync, syncSoon, tell, useSync } from './sync';
+
+const when = (at: string) => new Date(at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
+export const isStuck = (c: Change) => canGo(c) && !isWaiting(c);
+
+const settle = async (c: Change, what: Parameters<typeof decide>[1]) => { await decide(c, what); tell(c.book); syncSoon(); };
+
+function Version({ title, state, other, button, onChoose }: { title: string; state: Saved | null; other: Saved | null; button: string; onChoose: () => void }) {
+  return (
+    <div className="flex-1 min-w-56 space-y-2 border border-line rounded p-3">
+      <p className="text-xs text-muted">{title}</p>
+      {!state ? <p>Excluído.</p> : (
+        <>
+          {(!other || other.text !== state.text) && <p className="quote break-words">{state.text}</p>}
+          <p className="flex items-center gap-2 break-words"><span className="w-4 h-4 rounded-full shrink-0" style={{ background: state.color }} />{state.kind === 'underline' ? 'Sublinhado' : 'Destaque'}</p>
+          <p className="whitespace-pre-line break-words">{state.comment || <span className="text-muted">Sem comentário</span>}</p>
+        </>
+      )}
+      <button className="btn !py-2.5 !text-sm" onClick={onChoose}>{button}</button>
+    </div>
+  );
+}
+
+/** A change that did not go: both sides changed the highlight, or Zotero refused it. Nothing is lost until the user decides. */
+export function Stuck({ change: c, title }: { change: Change; title?: string }) {
+  const [problem, setProblem] = useState('');
+  const go = (what: Parameters<typeof decide>[1]) => settle(c, what).catch((e) => setProblem(said(e)));
+  const theirs = c.theirs ?? null;
+  const units = c.now && theirs ? merge(c.was ?? theirs, c.now, theirs)[1].map((u) => UNITS[u]) : [];
+  return (
+    <section className="space-y-2 text-sm" data-stuck>
+      {title && <p className="text-xs text-muted break-words">{title}</p>}
+      <p className="quote break-words line-clamp-3">{(c.now ?? c.was ?? theirs)?.text}</p>
+      {c.theirs !== undefined ? (
+        <>
+          <p>{!c.now ? 'Você excluiu este destaque aqui, e ele mudou no Zotero.' : !theirs ? 'Você mudou este destaque aqui, e ele foi excluído no Zotero.' : units.length ? `Aqui e no Zotero, mudou ${units.join(' e ')}.` : 'Este destaque está diferente aqui e no Zotero.'} Com qual você quer ficar?</p>
+          <div className="flex flex-wrap gap-2">
+            <Version title="Aqui" state={c.now} other={theirs} button="Ficar com o daqui" onChoose={() => go('mine')} />
+            <Version title="No Zotero" state={theirs} other={c.now} button="Ficar com o do Zotero" onChoose={() => go('theirs')} />
+          </div>
+          {!!(c.now?.tags.length || theirs?.tags.length) && <p className="text-xs text-muted">Os códigos dos dois ficam, qualquer que seja a escolha.</p>}
+        </>
+      ) : (
+        <>
+          <p className="break-words">O Zotero recusou esta mudança: {c.problem}</p>
+          <div className="flex flex-wrap gap-2">
+            <button className="btn !py-2.5 !text-sm" onClick={() => go('again')}>Tentar de novo</button>
+            <button className="btn btn-danger !py-2.5 !text-sm" onClick={() => confirm(c.was ? 'Deixar o destaque como está no Zotero?' : 'Este destaque só existe neste tablet. Excluir?') && go('drop')}>{c.was ? 'Deixar como está lá' : 'Excluir o destaque'}</button>
+          </div>
+        </>
+      )}
+      {problem && <p className="error" role="alert">{problem}</p>}
+    </section>
+  );
+}
+
+interface Kept { account: Account | undefined; changes: Change[]; books: Shelved[] }
+
+/** The account, what waits to be sent, and what the user has to choose. In the library, of every book; in the reader, of the one that is open. */
+export function Zotero({ book }: { book?: string }) {
+  const status = useSync();
+  const [kept, setKept] = useState<Kept | null>(null);
+  const [typed, setTyped] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const load = async () => {
+    const [account, changes, books] = await Promise.all([setting('account'), allChanges(), allBooks()]);
+    const mine = (id: string) => !book || id === book;
+    setKept({ account, changes: changes.filter((c) => mine(c.book)), books: books.filter((b) => mine(b.id)) });
+  };
+  useEffect(() => { load().catch((e) => setProblem(said(e))); }, [status.turn]);
+  if (!kept) return null;
+  const { account, changes, books } = kept;
+
+  const run = async (what: () => Promise<unknown>) => {
+    setBusy(true);
+    setProblem('');
+    try { await what(); await load(); } catch (e) { setProblem(said(e)); }
+    setBusy(false);
+  };
+  const waiting = changes.filter(isWaiting);
+  const stuck = changes.filter(isStuck);
+  const old = books.filter((b) => b.packSize > 0 && b.attachment === undefined);
+  const outside = books.filter((b) => b.attachment === '');
+  const missing = books.filter((b) => b.attachment && b.zotero?.missing);
+  const last = books.map((b) => b.zotero?.at ?? '').sort().at(-1);
+  const names = (list: Shelved[]) => list.map((b) => `“${b.title}”`).join(', ');
+  const send = (sending: boolean) => {
+    const many = waiting.length === 1 ? 'Há 1 mudança esperando' : `Há ${waiting.length} mudanças esperando`;
+    if (sending && !confirm(`Gravar na biblioteca de “${account!.name}” o que você destacar aqui?${waiting.length ? ` ${many}.` : ''}`)) return;
+    run(async () => { await setSetting('account', { ...account!, sending }); if (sending) sync(true).catch(() => {}); });
+  };
+
+  return (
+    <section className="space-y-3 text-sm [&_.btn]:!text-sm [&_.btn]:!px-4 [&_.btn]:!py-2.5" aria-label="Zotero">
+      <h2 className="title">Zotero</h2>
+      {!account ? (
+        <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); run(async () => { await connect(typed); setTyped(''); sync(true).catch(() => {}); }); }}>
+          <p>Conecte a sua conta do zotero.org para trazer os destaques de lá e enviar os daqui. Crie uma chave em <b className="select-text">zotero.org/settings/keys/new</b>, com permissão para ler e gravar na biblioteca. Ela fica só neste tablet.</p>
+          <div className="flex gap-2">
+            <input className="field !text-base flex-1 min-w-0" type="password" autoComplete="off" aria-label="Chave do Zotero" placeholder="Chave do Zotero" value={typed} onChange={(e) => setTyped(e.target.value)} />
+            <button className="btn btn-primary" disabled={busy || !typed.trim()}>{busy ? 'Conectando…' : 'Conectar'}</button>
+          </div>
+        </form>
+      ) : (
+        <>
+          <p>Conta <b>{account.name}</b>. {last ? `Sincronizado em ${when(last)}.` : 'Ainda não sincronizado.'} {waiting.length > 0 && (waiting.length === 1 ? '1 mudança espera o envio.' : `${waiting.length} mudanças esperam o envio.`)}</p>
+          {account.writes ? (
+            <label className="flex items-center gap-3 min-h-10">
+              <input type="checkbox" className="w-5 h-5" checked={account.sending} disabled={busy} onChange={(e) => send(e.target.checked)} />
+              <span>Enviar ao Zotero o que eu destacar aqui</span>
+            </label>
+          ) : <p className="text-muted">Esta chave só lê: os destaques vêm do Zotero, e os daqui não vão para lá.</p>}
+          {status.trouble && <p className="error" role="alert">{status.trouble}</p>}
+          <div className="flex flex-wrap gap-2">
+            <button className="btn btn-primary" disabled={busy || status.busy} onClick={() => { sync(true).catch((e) => setProblem(said(e))); }}>{status.busy ? 'Sincronizando…' : 'Sincronizar agora'}</button>
+            <button className="btn" disabled={busy || status.busy} onClick={() => confirm('Desconectar a conta? A chave é apagada deste tablet. Os destaques ficam.') && run(() => setSetting('account', undefined))}>Desconectar</button>
+          </div>
+          {missing.length > 0 && <p>{names(missing)}: o PDF não está na biblioteca desta conta. Se é a conta certa, sincronize o Zotero do computador.</p>}
+          {old.length > 0 && <p>{names(old)}: o pacote é antigo e não diz onde o livro está no Zotero. Gere-o de novo no computador e adicione-o aqui; seus destaques ficam.</p>}
+          {outside.length > 0 && <p>{names(outside)}: não veio do Zotero, e os destaques ficam só neste tablet.</p>}
+        </>
+      )}
+      {problem && <p className="error" role="alert">{problem}</p>}
+      {stuck.map((c) => <Stuck key={`${c.book}/${c.key}`} change={c} title={book ? undefined : books.find((b) => b.id === c.book)?.title ?? 'Livro que não está mais aqui'} />)}
+    </section>
+  );
+}

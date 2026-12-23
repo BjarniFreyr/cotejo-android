@@ -1,0 +1,125 @@
+// A zotero.org of our own. What it accepts and answers was taken from the code of the real one (github.com/zotero/dataserver).
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { inZotero, pack } from './book';
+import { wait } from './browser';
+import { add, at, b, folder, press, settled, text } from './setup';
+
+export const KEY = 'aTestKey0123456789abcdef';
+export const ATTACHMENT = 'ATTACH22';
+export type Data = Record<string, any>;
+
+class Zotero {
+  version = 10;
+  items = new Map<string, Data>();
+  /** What was asked, without the headers. */
+  asked: { method: string; url: string; body: any }[] = [];
+  key = KEY;
+  writes = true;
+  attachment = ATTACHMENT;
+  /** Does something in the middle: gives false for the answer to be lost. */
+  before = async (_: string): Promise<boolean | void> => {};
+  after = async (_: string): Promise<boolean | void> => {};
+
+  /** A change made in the computer. */
+  edit(key: string, what: Data) { this.items.set(key, { ...this.items.get(key), ...what, key, version: ++this.version }); }
+  posts() { return this.asked.filter((a) => a.method === 'POST'); }
+
+  answer(method: string, url: URL, headers: Record<string, string>, body: any): { status: number; body?: unknown; headers?: Record<string, string> } {
+    const versions = () => ({ 'Last-Modified-Version': String(this.version) });
+    if (headers['zotero-api-key'] !== this.key) return { status: 403, body: 'Forbidden' };
+    if (url.pathname === '/keys/current') return { status: 200, body: { key: this.key, userID: 77, username: 'leitora de teste', access: { user: { library: true, write: this.writes } } } };
+    if (method === 'GET') {
+      if (url.pathname !== `/users/77/items/${this.attachment}/children`) return { status: 404, body: 'Item not found' };
+      if (Number(headers['if-modified-since-version'] ?? -1) >= this.version) return { status: 304, headers: versions() };
+      const all = [...this.items.values()].filter((d) => url.searchParams.get('includeTrashed') === '1' || !d.deleted);
+      const start = Number(url.searchParams.get('start'));
+      return { status: 200, headers: { ...versions(), 'Total-Results': String(all.length) }, body: all.slice(start, start + Number(url.searchParams.get('limit'))).map((data) => ({ key: data.key, version: data.version, data })) };
+    }
+    if (!this.writes) return { status: 403, body: 'Write access denied' };
+    if (headers['content-type'] !== 'application/json' || body.length > 50) return { status: 400, body: 'Invalid' };
+    const report = { successful: {} as Data, success: {} as Data, unchanged: {} as Data, failed: {} as Data };
+    body.forEach((sent: Data, n: number) => {
+      const old = this.items.get(sent.key);
+      const fail = (code: number, message: string) => { report.failed[n] = { key: sent.key, code, message }; };
+      if (old && old.version > sent.version) return fail(412, `Item has been modified since specified version (expected ${sent.version}, found ${old.version})`);
+      if (!old && sent.version > 0) return fail(404, "Item doesn't exist");
+      if (!old && (sent.itemType !== 'annotation' || sent.parentItem !== this.attachment)) return fail(400, 'Annotation must have a parent item');
+      if ('annotationSortIndex' in sent && !/^\d{5}\|\d{6}\|\d{5}$/.test(sent.annotationSortIndex)) return fail(400, `Invalid sortIndex '${sent.annotationSortIndex}'`);
+      if (sent.annotationColor && !/^#[0-9a-f]{6}$/.test(sent.annotationColor)) return fail(400, 'annotationColor must be a hex color');
+      if ('deleted' in sent && ![0, 1, true, false].includes(sent.deleted)) return fail(400, "'deleted' must be a boolean");
+      const data = { ...old, ...sent };
+      if (data.deleted) data.deleted = true; else delete data.deleted;
+      if (old && JSON.stringify({ ...data, version: 0 }) === JSON.stringify({ ...old, version: 0 })) { report.unchanged[n] = sent.key; return; }
+      data.version = ++this.version;
+      this.items.set(sent.key, data);
+      report.successful[n] = { key: sent.key, version: data.version, data };
+    });
+    return { status: 200, headers: versions(), body: report };
+  }
+}
+export let zotero = new Zotero();
+
+/** Makes a new one, and puts it where the browser of this test looks for the real one. */
+export async function open() {
+  zotero = new Zotero();
+  await b.send('Fetch.enable', { patterns: [{ urlPattern: 'https://api.zotero.org/*' }] });
+  b.on('Fetch.requestPaused', async ({ requestId, request }) => {
+    const headers = Object.fromEntries(Object.entries(request.headers as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]));
+    const body = request.postData ? JSON.parse(request.postData) : undefined;
+    const own = zotero;
+    const lost = () => b.send('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' }).catch(() => {});
+    if (request.method !== 'OPTIONS') {
+      own.asked.push({ method: request.method, url: request.url, body });
+      if (await own.before(request.method) === false) return lost();
+    }
+    const answer = request.method === 'OPTIONS' ? { status: 200, body: '' } : own.answer(request.method, new URL(request.url), headers, body);
+    if (request.method !== 'OPTIONS' && await own.after(request.method) === false) return lost();
+    await b.send('Fetch.fulfillRequest', {
+      requestId, responseCode: answer.status, body: btoa(unescape(encodeURIComponent(answer.body === undefined ? '' : JSON.stringify(answer.body)))),
+      responseHeaders: Object.entries({
+        'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Content-Type, If-Modified-Since-Version, Zotero-API-Key, Zotero-API-Version',
+        'Access-Control-Expose-Headers': 'Backoff, Last-Modified-Version, Retry-After, Total-Results', 'Content-Type': 'application/json', ...answer.headers,
+      }).map(([name, value]) => ({ name, value: String(value) })),
+    }).catch(() => {}); // the page was left
+  });
+}
+
+// --------------------------------------------------------------------------- what the tests of it do
+
+type Marks = Parameters<typeof pack>[2];
+/** Puts in the library a package that knows Zotero, and in Zotero the highlights that it has. */
+export async function addPack(marks: Marks = [], { made, attachment = ATTACHMENT }: { made?: string; attachment?: string } = {}) {
+  const size = readFileSync(join(folder, 'book.pdf')).length;
+  writeFileSync(join(folder, 'zotero.stacks'), pack(12, size, marks, 'An Invented Book', attachment, made));
+  await add('zotero.stacks');
+}
+export const inTheComputer = (key: string, where: Parameters<typeof inZotero>, more: Data = {}) =>
+  zotero.edit(key, { itemType: 'annotation', parentItem: ATTACHMENT, annotationType: 'highlight', annotationComment: '', annotationColor: '#ffd400', tags: [], ...inZotero(...where), ...more });
+
+export const connectTo = async (sending = true) => {
+  await b.run('document.querySelector("input[type=password]").focus()');
+  await b.send('Input.insertText', { text: zotero.key });
+  await press('Conectar');
+  await b.until('the account', async () => (await text()).includes('leitora de teste'));
+  if (sending) await b.run('document.querySelector("input[type=checkbox]").click()');
+  await still();
+};
+/** Until there is nothing going on with Zotero. */
+export async function still() {
+  await b.until('Zotero', () => b.run('[...document.querySelectorAll("button")].some((e) => e.innerText === "Sincronizar agora" && !e.disabled)'));
+  await wait(150);
+}
+export async function syncNow() { await press('Sincronizar agora'); await wait(100); await still(); }
+/** The book, opened from the library, with the panel of Zotero on the side. */
+export async function read() { await press('An Invented Book'); await settled(); }
+export const panel = async () => { if (!(await b.run('!!document.querySelector("[aria-label=Zotero]")'))) await press('Zotero'); await still(); };
+export const marks = (color: string) => b.run<number>(`[...document.querySelectorAll('[data-page] > .mix-blend-multiply')].filter((e) => e.style.background === "${color}").length`);
+export const [RED, YELLOW, BLUE] = ['rgb(255, 102, 102)', 'rgb(255, 212, 0)', 'rgb(46, 168, 229)'];
+export async function mark(line: number) { await b.drag(await at(line, 0), [await at(line, 3)], { hold: 600 }); await press('Destacar em vermelho'); }
+export async function write(comment: string) {
+  await b.run('(() => { const t = document.querySelector("textarea"); t.focus(); t.setSelectionRange(9999, 9999); })()');
+  await b.send('Input.insertText', { text: comment });
+  await wait(100);
+}
+export const only = () => { if (zotero.items.size !== 1) throw new Error(`${zotero.items.size} highlights in Zotero`); return [...zotero.items.values()][0]; };

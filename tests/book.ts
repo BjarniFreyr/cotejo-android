@@ -37,8 +37,25 @@ export function pdf(pages: number): Uint8Array {
   return new TextEncoder().encode(file);
 }
 
-/** `marks` are highlights made in Zotero: the page, the line and the words, first and last. */
-export function pack(pages: number, size: number, marks: [page: number, line: number, first: number, last: number][] = [], title = 'An Invented Book'): Uint8Array {
+/** Where some words of a line are, as Zotero writes it. */
+export function inZotero(page: number, line: number, first: number, last: number) {
+  const said = linesOf(page)[line];
+  const [a, b] = [wordBox(line, first, page), wordBox(line, last, page)];
+  const before = linesOf(page).slice(0, line).join('') + said.slice(0, (a.x0 - LEFT) / LETTER);
+  const top = PAGE.height - a.y0;
+  return {
+    annotationText: said.slice((a.x0 - LEFT) / LETTER, (b.x1 - LEFT) / LETTER), annotationPageLabel: String(page + 10),
+    annotationSortIndex: [String(page - 1).padStart(5, '0'), String(before.replace(/\s/g, '').length).padStart(6, '0'), String(PAGE.height - top).padStart(5, '0')].join('|'),
+    annotationPosition: JSON.stringify({ pageIndex: page - 1, rects: [[a.x0, PAGE.height - a.y1, b.x1, top]] }),
+  };
+}
+
+/**
+ * `marks` are highlights made in Zotero: the page, the line and the words, first and last. With an `attachment` it is a package of `FORMAT` 2,
+ * where the first of them has the key `MARK0002`, the second `MARK0003`… The `embedded` ones are inside the PDF, and Zotero never sends them.
+ */
+export function pack(pages: number, size: number, marks: [page: number, line: number, first: number, last: number, embedded?: boolean][] = [], title = 'An Invented Book', attachment?: string, made = '2026-01-01T00:00:00Z'): Uint8Array {
+  const now = attachment !== undefined;
   const contents = Array.from({ length: pages }, (_, i) => {
     const words: number[][] = [];
     let text = '';
@@ -46,11 +63,16 @@ export function pack(pages: number, size: number, marks: [page: number, line: nu
       for (const w of line.matchAll(/\S+/g)) words.push([text.length + w.index, text.length + w.index + w[0].length, LEFT + w.index * LETTER, baseline(l) - 9, LEFT + (w.index + w[0].length) * LETTER, baseline(l) + 3]);
       text += `${line}\n`;
     });
-    return { page_num: i + 1, printed_page: String(i + 11), ...PAGE, text, words, highlights: marks.flatMap(([page, line, first, last], id) => {
+    const lines = linesOf(i + 1);
+    const layout = {
+      matrix: [1, 0, 0, -1, 0, PAGE.height], body: [lines[0].length + 1, text.length - 1], holes: [[text.indexOf(NOTES[0]), text.length - 1]], markers: [[text.indexOf('sentence1') + 8, text.indexOf('sentence1') + 9]],
+    };
+    return { page_num: i + 1, printed_page: String(i + 11), ...PAGE, text, words, ...(now ? layout : {}), highlights: marks.flatMap(([page, line, first, last, embedded = false], id) => {
       if (page !== i + 1) return [];
       const on = words.filter((w) => w[3] === baseline(line) - 9).slice(first, last + 1);
       const [start, end] = [on[0][0], on.at(-1)![1]];
-      return [{ id: id + 1, kind: 'highlight', color: '#ffd400', comment: '', tags: [], text: text.slice(start, end), start, end, boxes: [[on[0][2], on[0][3], on.at(-1)![4], on[0][5]]] }];
+      const { annotationPageLabel: label, annotationSortIndex: sort, annotationPosition: position } = inZotero(page, line, first, last);
+      return [{ ...(now ? { key: `MARK000${id + 2}`, embedded, label, sort, position } : {}), id: id + 1, kind: 'highlight', color: '#ffd400', comment: '', tags: [], text: text.slice(start, end), start, end, boxes: [[on[0][2], on[0][3], on.at(-1)![4], on[0][5]]] }];
     }) };
   });
   const notes = contents.flatMap(({ page_num, text }) => NOTES.map((note, i) => {
@@ -62,5 +84,5 @@ export function pack(pages: number, size: number, marks: [page: number, line: nu
     id: page_num, cited_work_id: 1, cited_author_name: 'Someone', cited_title: 'A Cited Work', cited_year: 1901, cited_kind: 'work', stance: 'cites', engagement_depth: '', page_num, printed_page, document_id: 1,
     start_page: page_num, start_pos: text.indexOf('Here a'), end_page: page_num, end_pos: text.indexOf('sentence1') + 8, note_id: page_num * 10, confidence: 'high', review: '', quote_passage: 'Here a sentence', note_text: NOTES[0], explanation: '',
   }));
-  return gzipSync(new TextEncoder().encode(JSON.stringify({ format: 1, work: { title, authors: 'Nobody', year: 2000 }, file: { size }, outline: [], pages: contents, notes, citations })));
+  return gzipSync(new TextEncoder().encode(JSON.stringify({ ...(now ? { format: 2, made, reading: 0 } : { format: 1 }), work: { title, authors: 'Nobody', year: 2000 }, file: { size, attachment }, outline: [], pages: contents, notes, citations })));
 }

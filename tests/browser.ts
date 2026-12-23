@@ -27,6 +27,7 @@ export async function launch() {
 
   const waiting = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>();
   const problems: string[] = [];
+  const heard = new Map<string, (params: any) => void>();
   const dialogs: { message: string; accept: boolean }[] = [];
   let acceptDialogs = true;
   let last = 0;
@@ -40,7 +41,8 @@ export async function launch() {
       const w = waiting.get(m.id)!;
       waiting.delete(m.id);
       if (m.error) w.reject(new Error(m.error.message)); else w.resolve(m.result);
-    } else if (m.method === 'Runtime.exceptionThrown') problems.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+    } else if (heard.has(m.method)) heard.get(m.method)!(m.params);
+    else if (m.method === 'Runtime.exceptionThrown') problems.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
     else if (m.method === 'Page.javascriptDialogOpening') {
       dialogs.push({ message: m.params.message, accept: acceptDialogs });
       send('Page.handleJavaScriptDialog', { accept: acceptDialogs });
@@ -71,6 +73,7 @@ export async function launch() {
 
   return {
     send, run, until, problems, dialogs, touch,
+    on: (event: string, what: (params: any) => void) => { heard.set(event, what); },
     onDialogs: (accept: boolean) => { acceptDialogs = accept; },
     /** Whether the next touches are of a pen. */
     pen: (on: boolean) => run(`void (window.nextIsPen = ${on})`),

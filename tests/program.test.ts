@@ -70,3 +70,35 @@ test('when another program empties the cache, it is filled again', async () => {
   await settled();
   fine();
 });
+
+test('what the first version kept is there after the database changes', async () => {
+  await mark();
+  await wait(300);
+  await go(`${address()}manifest.webmanifest`); // the same storage, without the program
+  // The database as the first version made it, with what is in this one.
+  await b.run(`(async () => {
+    const done = (r) => new Promise((ok, no) => { r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+    const db = await done(indexedDB.open('stacks-leitor'));
+    const kept = {};
+    for (const name of ['books', 'changes', 'settings']) { const s = db.transaction(name).objectStore(name); kept[name] = [await done(s.getAll()), await done(s.getAllKeys())]; }
+    db.close();
+    await done(indexedDB.deleteDatabase('stacks-leitor'));
+    const request = indexedDB.open('stacks-leitor', 1);
+    request.onupgradeneeded = () => {
+      request.result.createObjectStore('books', { keyPath: 'id' });
+      request.result.createObjectStore('changes', { keyPath: ['book', 'key'] });
+      request.result.createObjectStore('settings');
+    };
+    const old = await done(request);
+    for (const [name, [values, keys]] of Object.entries(kept)) {
+      const s = old.transaction(name, 'readwrite').objectStore(name);
+      for (const [i, v] of values.entries()) await done(name === 'settings' ? s.put(v, keys[i]) : s.put(v));
+    }
+    old.close();
+  })()`);
+  await go(address());
+  await settled();
+  expect(await marks(RED)).toBe(1);
+  expect(await b.run('indexedDB.databases().then((all) => all.find((d) => d.name === "stacks-leitor").version)')).toBe(2);
+  fine();
+});

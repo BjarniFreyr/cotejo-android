@@ -2,17 +2,38 @@ import type { Citation, Note, OutlineEntry, PageContent } from './types';
 import { keyed } from './marks';
 import { boxesOf, highlightsAt, markerOf, onPage, whatIsAt, wordAt } from './text';
 
-type Packed = PageContent['highlights'][number] & { tags: string[] };
-/** `key` says which highlight it is, also in the next package of the same book: see `keyOf` in marks.ts. */
+/** What `FORMAT` 2 has of a highlight and 1 did not: how it is in Zotero. One inside the PDF itself (`embedded`) cannot be changed, as Zotero would undo it. */
+interface InZotero { key: string; embedded: boolean; label: string; sort: string; position: string }
+type Packed = PageContent['highlights'][number] & { tags: string[] } & Partial<InZotero>;
+/** `key` says which highlight it is, also in the next package of the same book: see `keyed` in marks.ts. */
 export type Mark = Packed & { key: string };
-export type Page = Omit<PageContent, 'highlights'> & { highlights: Mark[] };
-type PackedPage = { page_num: number; printed_page: string; width: number; height: number; text: string; words: PageContent['words']; highlights: Packed[] };
+/** What `FORMAT` 2 has of a page and 1 did not, to say where a passage is as Zotero does. */
+interface Layout {
+  height: number;
+  width: number;
+  /** The number printed on it. */
+  printed_page: string;
+  /** From the coordinates of the file, which are those of Zotero, to the page as it is seen. */
+  matrix: number[];
+  /** Where the text begins and ends, without the running head and foot. */
+  body: [start: number, end: number];
+  /** The notes, which the text goes around. */
+  holes: [start: number, end: number][];
+  /** The numbers that call the notes, which are not part of what the text says. */
+  markers: [start: number, end: number][];
+}
+export type Page = Omit<PageContent, 'highlights'> & { highlights: Mark[]; layout?: Layout };
+type PackedPage = { page_num: number; printed_page: string; width: number; height: number; text: string; words: PageContent['words']; highlights: Packed[] } & Partial<Layout>;
 
 /** What `backend/app/services/tablet.py` of Stacks writes. */
 interface Bundle {
   format: number;
   work: { title: string; authors: string | null; year: number };
-  file: { size: number };
+  /** When it was made, and how many times Stacks had read the work: not in `FORMAT` 1. */
+  made?: string;
+  reading?: number;
+  /** `attachment` is the key of the PDF in Zotero, empty if it did not come from there. */
+  file: { size: number; attachment?: string };
   outline: Omit<OutlineEntry, 'offset'>[];
   pages: PackedPage[];
   notes: Note[];
@@ -35,7 +56,7 @@ export async function openBook(file: Blob): Promise<Book> {
   } catch {
     throw new Error('Não consegui abrir o pacote. Copie-o de novo para o tablet e adicione-o outra vez.');
   }
-  if (data.format !== 1) throw new Error('Este pacote é de outra versão. Atualize o leitor ou gere o pacote de novo no computador.');
+  if (data.format !== 1 && data.format !== 2) throw new Error('Este pacote é de outra versão. Atualize o leitor ou gere o pacote de novo no computador.');
   const notes = new Map<number, Note[]>();
   for (const n of data.notes) {
     const on = new Set(n.parts.flatMap(([a, b]) => Array.from({ length: b[0] - a[0] + 1 }, (_, i) => a[0] + i)));
@@ -46,7 +67,11 @@ export async function openBook(file: Blob): Promise<Book> {
   return {
     ...data,
     sizes: data.pages.map((p) => ({ width: p.width, height: p.height, label: p.printed_page })),
-    contents: data.pages.map((p, i) => ({ page_num: p.page_num, text: p.text, words: p.words, highlights: highlights[i], format: null, notes: notes.get(p.page_num) ?? [] })),
+    contents: data.pages.map((p, i) => ({
+      page_num: p.page_num, text: p.text, words: p.words, highlights: highlights[i], format: null, notes: notes.get(p.page_num) ?? [],
+      // A page that was only looked at, without a text of its own, has no matrix.
+      layout: p.matrix?.length ? { width: p.width, height: p.height, printed_page: p.printed_page, matrix: p.matrix, body: p.body!, holes: p.holes!, markers: p.markers! } : undefined,
+    })),
   };
 }
 

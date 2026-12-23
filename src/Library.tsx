@@ -1,12 +1,27 @@
 import { useEffect, useState } from 'react';
 import { openBook } from './book';
-import { Shelved, allBooks, allChanges, idOf, keepFile, putBook, removeBook, restore, safetyCopy, setSetting, setting, updateBook } from './store';
+import { completed } from './marks';
+import { Zotero } from './Zotero';
+import { useSync } from './sync';
+import { Shelved, allBooks, allChanges, complete, idOf, keepFile, kept, putBook, removeBook, restore, safetyCopy, setSetting, setting, updateBook } from './store';
 
 const mb = (bytes: number) => (bytes < 2 ** 30 ? `${(bytes / 2 ** 20).toFixed(1).replace('.', ',')} MB` : `${(bytes / 2 ** 30).toFixed(1).replace('.', ',')} GB`);
 const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
 export const said = (e: unknown) => (e instanceof DOMException && e.name === 'QuotaExceededError' ? 'não há espaço no tablet' : e instanceof Error ? e.message : String(e));
 
-interface Pack { file: File; title: string; authors: string; year: number; pages: number; pdfSize: number }
+interface Pack { file: File; title: string; authors: string; year: number; pages: number; pdfSize: number; attachment?: string; made?: string }
+
+/** Why a package cannot take the place of the one of a book that is here. */
+const refused = (old: Shelved | undefined, pack: Pack | null) =>
+  !pack || old?.attachment === undefined ? '' : pack.attachment === undefined ? `O pacote de “${pack.title}” é mais antigo que o que já está aqui. Gere-o de novo no computador.`
+    // Its highlights went to one library, and would seem to be lost in another.
+    : old.attachment && old.attachment !== pack.attachment ? `“${pack.title}” está ligado a outro PDF do Zotero, talvez de outra biblioteca. Se quiser mesmo trocar, exclua o livro do tablet antes.` : '';
+
+/** Puts a package in its place, and gives to what was done here before what this one has and the old one did not. */
+async function keepPack(id: string, pack: Pack) {
+  await keepFile(id, 'stacks', pack.file, () => {});
+  if (pack.attachment !== undefined) await complete(id, completed((await openBook(pack.file)).contents, (await kept(id)).changes));
+}
 
 /** Puts files in the library, each package with its PDF: together, or a package alone for a book that is already there. */
 async function add(files: File[], say: (text: string) => void): Promise<string[]> {
@@ -20,7 +35,7 @@ async function add(files: File[], say: (text: string) => void): Promise<string[]
       const start = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
       if (start[0] === 0x1f && start[1] === 0x8b) {
         const book = await openBook(file);
-        packs.push({ file, title: book.work.title, authors: book.work.authors ?? '', year: book.work.year, pages: book.sizes.length, pdfSize: book.file.size });
+        packs.push({ file, title: book.work.title, authors: book.work.authors ?? '', year: book.work.year, pages: book.sizes.length, pdfSize: book.file.size, attachment: book.file.attachment, made: book.made });
       } else if (new TextDecoder('latin1').decode(start).includes('%PDF-')) pdfs.push(file);
       else if (start[0] === 0x7b) {
         restored += await restore(file);
@@ -41,10 +56,12 @@ async function add(files: File[], say: (text: string) => void): Promise<string[]
     try {
       const id = await idOf(pdf);
       const old = (await allBooks()).find((b) => b.id === id);
+      const why = refused(old, pack);
+      if (why) { problems.push(why); continue; }
       const progress = (part: number) => say(`Guardando “${title}”… ${Math.round(part * 100)}%`);
       if (!old) await keepFile(id, 'pdf', pdf, progress);
-      if (pack) await keepFile(id, 'stacks', pack.file, () => {});
-      const about = pack ? { title, authors: pack.authors, year: pack.year, pages: pack.pages, packSize: pack.file.size } : {};
+      if (pack) await keepPack(id, pack);
+      const about = pack ? { title, authors: pack.authors, year: pack.year, pages: pack.pages, packSize: pack.file.size, attachment: pack.attachment, made: pack.made } : {};
       await putBook({ id, title, authors: '', year: 0, pages: 0, pdfSize: pdf.size, packSize: 0, added: new Date().toISOString(), opened: '', place: null, zoom: 1, ...old, ...about });
     } catch (e) {
       problems.push(`Não consegui guardar “${title}”: ${said(e)}.`);
@@ -53,9 +70,11 @@ async function add(files: File[], say: (text: string) => void): Promise<string[]
   for (const pack of packs) {
     const book = (await allBooks()).find((b) => b.pdfSize === pack.pdfSize);
     if (!book) { problems.push(`Falta o PDF de “${pack.title}”. Escolha o PDF e o pacote juntos.`); continue; }
+    const why = refused(book, pack);
+    if (why) { problems.push(why); continue; }
     try {
-      await keepFile(book.id, 'stacks', pack.file, () => {});
-      await updateBook(book.id, { title: pack.title, authors: pack.authors, year: pack.year, pages: pack.pages, packSize: pack.file.size });
+      await keepPack(book.id, pack);
+      await updateBook(book.id, { title: pack.title, authors: pack.authors, year: pack.year, pages: pack.pages, packSize: pack.file.size, attachment: pack.attachment, made: pack.made });
       problems.push(`Pacote de “${pack.title}” atualizado.`);
     } catch (e) {
       problems.push(`Não consegui guardar o pacote de “${pack.title}”: ${said(e)}.`);
@@ -84,8 +103,9 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
   const [said_, setSaid] = useState<string[]>(problem ? [problem] : []);
   const [offer, setOffer] = useState<Offer | null>(null);
   const refresh = () => look().then(setShelf, (e) => setSaid([`Não consegui abrir a biblioteca: ${said(e)}. Abra o leitor pelo endereço dele, no Chrome.`]));
+  const { turn } = useSync();
+  useEffect(() => { refresh(); }, [turn]);
   useEffect(() => {
-    refresh();
     const offered = (e: Event) => { e.preventDefault(); setOffer(e as Offer); };
     addEventListener('beforeinstallprompt', offered);
     navigator.serviceWorker?.addEventListener('controllerchange', refresh); // from here on it opens without internet
@@ -129,7 +149,7 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
       {update && <p className="card p-3 flex items-center gap-3 text-sm"><span className="flex-1">Há uma versão nova do leitor. Seus livros e destaques ficam como estão.</span><button className="btn" disabled={!!busy} onClick={update}>Atualizar</button></p>}
       {busy && <p className="card p-3 text-sm" role="status">{busy} Não feche o leitor.</p>}
       {said_.map((s, i) => <p key={i} className="card p-3 text-sm break-words" role="alert">{s}</p>)}
-      {shelf && !shelf.books.length && !busy && <p className="text-muted">Escolha o PDF e o pacote <b>.stacks</b> de cada livro; pode ser vários de uma vez. Eles são copiados para o leitor, e nada sai do tablet. Sem o pacote, o PDF abre sem as citações, e não há como destacar.</p>}
+      {shelf && !shelf.books.length && !busy && <p className="text-muted">Escolha o PDF e o pacote <b>.stacks</b> de cada livro; pode ser vários de uma vez. Eles são copiados para o leitor, e não saem do tablet. Sem o pacote, o PDF abre sem as citações, e não há como destacar.</p>}
       <ul className="space-y-2">
         {shelf?.books.map((b) => {
           const marks = shelf.marks.get(b.id) ?? 0;
@@ -148,10 +168,11 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
           );
         })}
       </ul>
+      {shelf && shelf.books.length > 0 && <div className="card p-3"><Zotero /></div>}
       {shelf && shelf.total > 0 && (
         <section className="card p-3 flex flex-wrap items-center gap-3 text-sm">
           <p className="flex-1 min-w-60">
-            <b>Cópia de segurança dos destaques.</b> Eles só existem neste tablet. {shelf.copied ? `Última cópia em ${new Date(shelf.copied).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}; ${shelf.since ? `${many(shelf.since, 'mudança', 'mudanças')} desde então` : 'nada mudou desde então'}.` : 'Você ainda não fez nenhuma.'}
+            <b>Cópia de segurança dos destaques.</b> O que ainda não foi para o Zotero só existe neste tablet. {shelf.copied ? `Última cópia em ${new Date(shelf.copied).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}; ${shelf.since ? `${many(shelf.since, 'mudança', 'mudanças')} desde então` : 'nada mudou desde então'}.` : 'Você ainda não fez nenhuma.'}
             <span className="block text-muted">Para recuperar, adicione o arquivo da cópia como se fosse um livro.</span>
           </p>
           <button className="btn" disabled={!!busy} onClick={copy}>Fazer uma cópia</button>

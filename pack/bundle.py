@@ -1,0 +1,83 @@
+"""A work of Stacks in one file, for the reader, which has neither the program nor the database. It runs with the code of Stacks: see `stacks.py`.
+
+It has what the Reader asks of the server, in the same shapes: the pages with their words, the notes, the highlights
+and the citations. The book itself goes apart.
+
+The tablet makes and changes highlights, which go to Zotero by the internet and from there come here. For that, the
+package has their keys and how they are in Zotero, and what `highlights._in_pdf` needs to say where a passage is.
+"""
+
+import gzip
+import json
+import sqlite3
+from datetime import datetime, timezone
+from typing import Any, Dict
+
+import stacks  # noqa: F401, first: it is what lets `app` be found
+from app.services.highlights import place_on
+from app.services.pages import load_pages
+
+FORMAT = 2  # raise it when the reader of the tablet could no longer open the file
+CITATION = (
+    "id", "cited_work_id", "cited_author_name", "cited_title", "cited_year", "cited_kind", "stance", "engagement_depth", "page_num", "printed_page",
+    "document_id", "start_page", "start_pos", "end_page", "end_pos", "note_id", "confidence", "review", "quote_passage", "note_text", "explanation",
+)
+
+
+def bundle(conn: sqlite3.Connection, work_id: int) -> Dict[str, Any]:
+    """The main file of a work as the tablet shows it. A ValueError is for the user."""
+    doc = conn.execute("SELECT * FROM documents WHERE work_id = ? AND is_main = 1", (work_id,)).fetchone()
+    if not doc:
+        raise ValueError("Esta obra não tem arquivo no acervo.")
+    if doc["format"] != "pdf":
+        raise ValueError("Por enquanto, o leitor do tablet só abre PDF.")
+    pages = load_pages(conn, doc["id"])
+    if not pages:
+        raise ValueError("As citações desta obra ainda não foram lidas.")
+    work = conn.execute(
+        """SELECT w.title, w.year, (SELECT group_concat(author_name, '; ') FROM work_authors WHERE work_id = w.id) AS authors
+           FROM works w WHERE w.id = ?""",
+        (work_id,),
+    ).fetchone()
+
+    notes = []
+    for r in conn.execute("SELECT * FROM notes WHERE document_id = ? ORDER BY id", (doc["id"],)):
+        parts = [[[r["start_page"], r["start_pos"]], [r["end_page"], r["end_pos"]]], *([[p, a], [p, b]] for p, a, b in json.loads(r["more_json"]))]
+        notes.append({**{k: r[k] for k in ("id", "number", "text", "start_page", "start_pos", "marker_page", "marker_start", "marker_end")}, "parts": parts})
+
+    marks = conn.execute("SELECT * FROM highlights WHERE document_id = ? ORDER BY sort_index", (doc["id"],)).fetchall()
+    on_page: Dict[int, list] = {}
+    for h in marks:
+        for page in pages[max(0, h["page_num"] - 1):h["page_num"] + 1]:  # a highlight may go on in the next page
+            if place := place_on(h, page, None):
+                about = {
+                    **{k: h[k] for k in ("id", "kind", "color", "comment", "text")}, "tags": json.loads(h["tags_json"]), "key": h["zotero_key"],
+                    "embedded": bool(h["embedded"]), "label": h["page_label"], "sort": h["sort_index"], "position": h["position_json"],
+                }
+                on_page.setdefault(page.num, []).append({**about, **place})
+
+    return {
+        "format": FORMAT,
+        "made": f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}",
+        "reading": doc["readings"],
+        "work": dict(work),
+        "file": {"size": doc["size"], "attachment": doc["zotero_key"]},
+        "outline": [{"level": level, "title": title, "page_num": page} for level, title, page, *_ in json.loads(doc["outline_json"])],
+        "pages": [
+            {
+                "page_num": p.num, "printed_page": p.printed, "width": p.width, "height": p.height, "text": p.text,
+                "words": [[w.start, w.end, w.x0, w.y0, w.x1, w.y1] for w in p.words], "highlights": on_page.get(p.num, []),
+                "matrix": p.matrix, "body": [p.body_start, p.body_end], "holes": p.holes, "markers": p.markers,
+            }
+            for p in pages
+        ],
+        "notes": notes,
+        "citations": [
+            {**{k: r[k] for k in CITATION}, "origins": json.loads(r["origins_json"])}
+            for r in conn.execute("SELECT * FROM citation_events WHERE citing_work_id = ? AND document_id = ? ORDER BY page_num, id", (work_id, doc["id"]))
+        ],
+    }
+
+
+def packed(data: Dict[str, Any]) -> bytes:
+    return gzip.compress(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode(), mtime=0)
