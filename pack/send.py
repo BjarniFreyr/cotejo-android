@@ -2,6 +2,7 @@
 
 What the tablet reads is `livros.json`, which says what there is. It is written last, so that it never names what did not arrive.
 The tablet writes `tablet.json`, which says what it has, and `pedidos.json`, what the user said there of the citations.
+What the list calls `pdf` is the file of the book, which may be an EPUB: then the package has a `FORMAT` that an old reader refuses.
 
 Stacks runs this too, with `--program` first: see `program`.
 """
@@ -26,7 +27,7 @@ EDGE = 1 << 20
 
 
 def id_of(file: Path) -> str:
-    """Which book a PDF is, as `idOf` of the reader says it: its size, its beginning and its end."""
+    """Which book a file is, as `idOf` of the reader says it: its size, its beginning and its end."""
     size = file.stat().st_size
     said = hashlib.sha256(f"{size}:".encode())
     with file.open("rb") as f:
@@ -46,7 +47,7 @@ class Shelf:
 
     def __init__(self, k: koofr.Koofr):
         self.koofr = k
-        self.progress: Callable[[float], None] = lambda part: None  # how much of the PDF went, from 0 to 1
+        self.progress: Callable[[float], None] = lambda part: None  # how much of the book went, from 0 to 1
         there = {f["name"]: f["size"] for f in k.files()}
         said = json.loads(k.part(INDEX, 0, there[INDEX])[0]) if INDEX in there else {"format": FORMAT, "books": []}
         if said["format"] != FORMAT:
@@ -82,7 +83,9 @@ class Shelf:
         if old and old["content"] == content:
             say(f"“{title}”: já está no Koofr, sem mudanças.")
             return False
-        name = old["pdf"]["name"].removesuffix(".pdf") if old else f"{bundle.named(data)} [{book[:6]}]"
+        kind = bundle.kind_of(data)
+        suffix = f".{kind.lower()}"
+        name = old["pdf"]["name"].removesuffix(suffix) if old else f"{bundle.named(data)} [{book[:6]}]"
         pdf = old and old["pdf"]
         if not pdf:
             size, told = file.stat().st_size, [0]
@@ -93,11 +96,11 @@ class Shelf:
                     told[0] = sent * 4 // size
                     say(f"  {told[0] * 25}%")
 
-            say(f"“{title}”: enviando o PDF, de {size / 2**20:.1f} MB…")
+            say(f"“{title}”: enviando o {kind}, de {size / 2**20:.1f} MB…")
             with file.open("rb") as f:
                 md5 = hashlib.file_digest(f, "md5").hexdigest()
                 f.seek(0)
-                pdf = self._put(f"{name}.pdf", f, size, md5, progress)
+                pdf = self._put(f"{name}{suffix}", f, size, md5, progress)
         package = bundle.packed(data)
         say(f"“{title}”: enviando o pacote, de {len(package) / 2**20:.1f} MB…")
         sent = self._put(f"{name}.stacks", BytesIO(package), len(package), hashlib.md5(package).hexdigest())
@@ -105,7 +108,7 @@ class Shelf:
             "id": book, **{k: data["work"][k] for k in ("title", "authors", "year")}, "attachment": data["file"]["attachment"], "made": data["made"], "content": content,
             "pdf": pdf, "package": {**sent, "sha256": hashlib.sha256(package).hexdigest()},
         }
-        # The PDF of a work may have been changed for another: the one that was there goes.
+        # The file of a work may have been changed for another: the one that was there goes.
         before = [b for b in self.books if b["id"] != book and b["attachment"] and b["attachment"] == entry["attachment"]]
         self.books = [b for b in self.books if b["id"] != book and b not in before] + [entry]
         self._save()

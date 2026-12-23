@@ -15,7 +15,7 @@ from app import db
 
 import koofr
 import send
-from test_bundle import in_zotero
+from test_bundle import become_epub, in_zotero
 from test_koofr import Fake
 from tests.test_reader import ReaderCase
 
@@ -68,6 +68,17 @@ class TestSend(ReaderCase):
         self.assertIn(f"{self.id:>4}  Outro: título (no Koofr)", self.said)
         self.run_("tirar", self.id)
         self.assertEqual((list(Fake.files), self.index()), ([send.INDEX], []))
+
+    def test_an_epub_goes_as_what_it_is(self):
+        become_epub(self)
+        self.assertEqual(self.run_(self.id), 0)
+        [book] = self.index()
+        self.assertTrue(book["pdf"]["name"].endswith(".epub"), book)  # the key is that of the first books, and says which file it is
+        self.assertEqual(Fake.files[book["pdf"]["name"]][:2], b"PK")
+        self.assertEqual(json.loads(gzip.decompress(Fake.files[book["package"]["name"]]))["format"], send.bundle.FORMAT_EPUB)
+        self.assertTrue(any("EPUB" in s for s in self.said) and not any("PDF" in s for s in self.said), self.said)
+        self.run_("atualizar")
+        self.assertIn("sem mudanças", self.said[0])
 
     def test_what_the_user_deleted_there_goes_again(self):
         self.run_(self.id)

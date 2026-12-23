@@ -8,6 +8,9 @@ package has their keys and how they are in Zotero, and what `highlights._in_pdf`
 
 It also says what is wrong in the citations, by requests that Stacks carries out (`services/tablet_requests.py` there). For that, the package
 has the works that may be the one cited, and the requests that Stacks has already dealt with.
+
+An EPUB is text, and has no words with boxes: its pages, each a file of the book, say how the text is formatted and what gives the places of
+Zotero (`addresses.py`).
 """
 
 import gzip
@@ -22,11 +25,15 @@ import stacks  # noqa: F401, first: it is what lets `app` be found
 from app import db
 from app.services import zotero
 from app.services.documents import resolve_document
+from app.services.epub import page_of_cfi
 from app.services.highlights import place_on
 from app.services.llm_provider import get_settings
 from app.services.pages import load_pages
 
+import addresses
+
 FORMAT = 2  # raise it when the reader of the tablet could no longer open the file
+FORMAT_EPUB = 3  # apart, as the readers that know only PDF must refuse it, and the PDFs have nothing new
 CITATION = (
     "id", "cited_work_id", "cited_author_name", "cited_title", "cited_year", "cited_kind", "cited_zotero_key", "stance", "engagement_depth", "page_num", "printed_page",
     "document_id", "start_page", "start_pos", "end_page", "end_pos", "note_id", "confidence", "review", "quote_passage", "note_text", "explanation",
@@ -59,11 +66,15 @@ def bundle(conn: sqlite3.Connection, work_id: int) -> Dict[str, Any]:
     doc = conn.execute("SELECT * FROM documents WHERE work_id = ? AND is_main = 1", (work_id,)).fetchone()
     if not doc:
         raise ValueError("Esta obra não tem arquivo no acervo.")
-    if doc["format"] != "pdf":
-        raise ValueError("Por enquanto, o leitor do tablet só abre PDF.")
+    if doc["format"] not in ("pdf", "epub"):
+        raise ValueError("O leitor do tablet só abre PDF e EPUB.")
+    epub = doc["format"] == "epub"
     pages = load_pages(conn, doc["id"])
     if not pages:
         raise ValueError("As citações desta obra ainda não foram lidas.")
+    file = resolve_document(conn, doc) if epub else None
+    if epub and not file:
+        raise ValueError("O EPUB não está no caminho indicado, e preciso dele para dizer onde ficam os destaques.")
     work = conn.execute(
         """SELECT w.title, w.year, (SELECT group_concat(author_name, '; ') FROM work_authors WHERE work_id = w.id) AS authors
            FROM works w WHERE w.id = ?""",
@@ -78,26 +89,31 @@ def bundle(conn: sqlite3.Connection, work_id: int) -> Dict[str, Any]:
     marks = conn.execute("SELECT * FROM highlights WHERE document_id = ? ORDER BY sort_index", (doc["id"],)).fetchall()
     on_page: Dict[int, list] = {}
     for h in marks:
-        for page in pages[max(0, h["page_num"] - 1):h["page_num"] + 1]:  # a highlight may go on in the next page
-            if place := place_on(h, page, None):
+        num = page_of_cfi(h["position_json"]) if epub else h["page_num"]
+        for page in pages[max(0, num - 1):num if epub else num + 1]:  # in a PDF, a highlight may go on in the next page
+            if place := place_on(h, page, file):
                 about = {
                     **{k: h[k] for k in ("id", "kind", "color", "comment", "text")}, "tags": json.loads(h["tags_json"]), "key": h["zotero_key"],
                     "embedded": bool(h["embedded"]), "label": h["page_label"], "sort": h["sort_index"], "position": h["position_json"],
                 }
                 on_page.setdefault(page.num, []).append({**about, **place})
 
+    def shown(p: Any) -> Dict[str, Any]:
+        if epub:
+            return {"format": p.format, "address": addresses.table(file, p.num, p.text)}
+        return {"width": p.width, "height": p.height, "words": [[w.start, w.end, w.x0, w.y0, w.x1, w.y1] for w in p.words], "matrix": p.matrix}
+
     return {
-        "format": FORMAT,
+        "format": FORMAT_EPUB if epub else FORMAT,
         "made": f"{datetime.now(timezone.utc):%Y-%m-%dT%H:%M:%SZ}",
         "reading": doc["readings"],
         "work": dict(work),
         "file": {"size": doc["size"], "attachment": doc["zotero_key"]},
-        "outline": [{"level": level, "title": title, "page_num": page} for level, title, page, *_ in json.loads(doc["outline_json"])],
+        "outline": [{"level": level, "title": title, "page_num": page, **({"offset": rest[0]} if epub and rest else {})} for level, title, page, *rest in json.loads(doc["outline_json"])],
         "pages": [
             {
-                "page_num": p.num, "printed_page": p.printed, "width": p.width, "height": p.height, "text": p.text,
-                "words": [[w.start, w.end, w.x0, w.y0, w.x1, w.y1] for w in p.words], "highlights": on_page.get(p.num, []),
-                "matrix": p.matrix, "body": [p.body_start, p.body_end], "holes": p.holes, "markers": p.markers,
+                "page_num": p.num, "printed_page": p.printed, "text": p.text, "highlights": on_page.get(p.num, []),
+                "body": [p.body_start, p.body_end], "holes": p.holes, "markers": p.markers, **shown(p),
             }
             for p in pages
         ],
@@ -117,7 +133,7 @@ def packed(data: Dict[str, Any]) -> bytes:
 
 def works(conn: sqlite3.Connection) -> List[sqlite3.Row]:
     """The works that may go to the tablet."""
-    return conn.execute("SELECT w.id, w.title FROM works w JOIN documents d ON d.work_id = w.id AND d.is_main = 1 WHERE d.format = 'pdf' AND d.status = 'read' ORDER BY w.title").fetchall()
+    return conn.execute("SELECT w.id, w.title FROM works w JOIN documents d ON d.work_id = w.id AND d.is_main = 1 WHERE d.format IN ('pdf', 'epub') AND d.status = 'read' ORDER BY w.title").fetchall()
 
 
 def main_file(conn: sqlite3.Connection, work_id: int) -> Optional[Path]:
@@ -126,12 +142,16 @@ def main_file(conn: sqlite3.Connection, work_id: int) -> Optional[Path]:
 
 
 def prepare(conn: sqlite3.Connection, work_id: int) -> Tuple[Dict[str, Any], Path]:
-    """A work as the tablet shows it, and its PDF. A ValueError is for the user."""
+    """A work as the tablet shows it, and its file. A ValueError is for the user."""
     data = bundle(conn, work_id)
     file = main_file(conn, work_id)
     if not file:
         raise ValueError(f"O arquivo de “{data['work']['title']}” não está no caminho indicado.")
     return data, file
+
+
+def kind_of(data: Dict[str, Any]) -> str:
+    return "EPUB" if data["format"] == FORMAT_EPUB else "PDF"
 
 
 def named(data: Dict[str, Any]) -> str:

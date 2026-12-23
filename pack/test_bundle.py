@@ -2,6 +2,7 @@
 
 import gzip
 import json
+import re
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -9,10 +10,11 @@ from unittest import mock
 import stacks  # noqa: F401, first: it is what lets the others be found
 from tests import corpus, files  # before `app`, as it says where the database is
 from app import db
+from app.services import epub_address
 
 import bundle
 from tests.test_citations import footnoted
-from tests.test_reader import ReaderCase
+from tests.test_reader import ReaderCase, saved
 
 
 def in_zotero(*items):
@@ -81,6 +83,86 @@ class TestPackage(ReaderCase):
     def test_what_cannot_be_packed_is_explained(self):
         with db.db_session() as conn, self.assertRaisesRegex(ValueError, "não tem arquivo"):
             bundle.bundle(conn, corpus.CAIS)
+
+
+def become_epub(case):
+    """The work of `case` gets an EPUB in the place of its PDF: `linked_book`, of the tests of Stacks, which has a chapter with six notes, and the notes."""
+    with db.db_session() as conn:
+        pdf = bundle.main_file(conn, case.id)
+        epub = pdf.with_suffix(".epub")
+        pdf.rename(epub)
+        case.addCleanup(epub.unlink, missing_ok=True)
+        conn.execute("UPDATE documents SET format = 'epub', path = ? WHERE id = ?", (epub.relative_to(db.DATA_DIR).as_posix(), case.doc))
+    case.read_again(files.linked_book(page_breaks=True))
+
+
+class TestEpub(ReaderCase):
+    def setUp(self):
+        super().setUp()
+        change = in_zotero()
+        change.start()
+        self.addCleanup(change.stop)
+        become_epub(self)
+
+    def packed(self):
+        with db.db_session() as conn:
+            return json.loads(gzip.decompress(bundle.packed(bundle.bundle(conn, self.id))))
+
+    def file(self):
+        with db.db_session() as conn:
+            return bundle.main_file(conn, self.id)
+
+    def mark(self, key, said, position):
+        with db.db_session() as conn:
+            conn.execute(
+                """INSERT INTO highlights (document_id, zotero_key, kind, text, color, page_num, sort_index, position_json, tags_json)
+                   VALUES (?, ?, 'highlight', ?, '#ffd400', 0, '00000|00000000', ?, '[]')""",
+                (self.doc, key, said, json.dumps({"type": "FragmentSelector", "value": position})),
+            )
+
+    def test_an_epub_has_its_text_and_what_gives_the_places_of_zotero(self):
+        self.mark("TABLET01", "segunda cita", "epubcfi(/6/2!/4/6,/4/1:0,/3:5)")
+        self.mark("TABLET02", "frase do parágrafo 5", "epubcfi(/6/2!/4/400,/1:0,/1:4)")  # of another edition: it is found by what it says
+        data = self.packed()
+        self.assertEqual((data["format"], bundle.kind_of(data), len(data["notes"]), len(data["citations"])), (bundle.FORMAT_EPUB, "EPUB", 6, 6))
+        chapter = data["pages"][0]
+        self.assertNotIn("words", chapter)
+        self.assertEqual([[label for _, label in chapter["format"]["breaks"]], [o["offset"] for o in data["outline"]]], [["21", "22", "23", "24", "25", "26"], [0, 0]])
+        for n in data["notes"]:
+            self.assertEqual(chapter["text"][n["marker_start"]:n["marker_end"]], n["number"])
+        self.assertEqual({m["key"]: chapter["text"][m["start"]:m["end"]] for m in chapter["highlights"]}, {"TABLET01": "segunda cita", "TABLET02": "frase do parágrafo 5"})
+
+    def test_the_runs_say_the_same_as_stacks(self):
+        file = self.file()
+        for page in self.packed()["pages"]:
+            text, table = page["text"], page["address"]
+            section = epub_address.section(file, page["page_num"])
+            self.assertEqual(table["base"], f"/6/{2 * page['page_num']}")
+            covered = [i for at, _, _, length in table["runs"] for i in range(at, at + length)]
+            self.assertEqual({i for i, c in enumerate(text) if not c.isspace()} - set(covered), set())
+            self.assertEqual(covered, sorted(covered))
+            for at, node, there, length in table["runs"]:
+                for i in (at, at + length - 1):
+                    path = table["nodes"][node][0]
+                    address = section.address(text, i, i + 1)
+                    self.assertTrue(re.sub(r"[(),]", "", address.cfi.split("!")[1]).startswith(path.rsplit("/", 1)[0]), (address.cfi, path))
+                    self.assertTrue(address.cfi.endswith(f":{there + i - at + 1})"), (address.cfi, there + i - at))
+                    self.assertEqual(int(address.sort_index.split("|")[1]), sum(n for _, n in table["nodes"][:node]) + there + i - at)
+
+    def test_a_chapter_where_a_place_cannot_be_told_has_no_table(self):
+        file = self.file()
+        text = self.packed()["pages"][0]["text"]
+        self.assertIsNotNone(bundle.addresses.table(file, 1, text))
+        self.assertIsNone(bundle.addresses.table(file, 1, text.replace("Primeira", "Outra")), "it is not the file that was read")
+        self.assertIsNone(bundle.addresses.table(file, 9, text))
+        odd = saved(files.epub({"c": "<p>um 𝕏 dois</p>"}), ".epub")
+        self.assertIsNone(bundle.addresses.table(odd, 1, "um 𝕏 dois"), "the tablet counts this letter twice")
+
+    def test_it_is_in_the_list_and_without_its_file_it_does_not_go(self):
+        with db.db_session() as conn:
+            self.assertIn(self.id, [w["id"] for w in bundle.works(conn)])
+            with mock.patch.object(bundle, "resolve_document", return_value=None), self.assertRaisesRegex(ValueError, "O EPUB não está"):
+                bundle.bundle(conn, self.id)
 
 
 if __name__ == "__main__":

@@ -15,6 +15,8 @@ export interface Shelved {
   title: string;
   authors: string;
   year: number;
+  /** It is an EPUB, and not a PDF. What the names here call the PDF is then the EPUB. */
+  epub?: boolean;
   /** How many pages it has; 0 until a PDF without a package is opened. */
   pages: number;
   pdfSize: number;
@@ -22,7 +24,7 @@ export interface Shelved {
   packSize: number;
   added: string;
   opened: string;
-  /** Where the reading stopped: the page, from 0, and how far down it, from 0 to 1. */
+  /** Where the reading stopped: the page, from 0, and how far down it, from 0 to 1. In an EPUB, how far in the text of the chapter. */
   place: { page: number; part: number } | null;
   zoom: number;
   /** The key of the PDF in Zotero, which came with the package; empty if it is not there, and missing if the package is of `FORMAT` 1. */
@@ -206,14 +208,15 @@ export const setSetting = <K extends keyof Settings>(name: K, value: Settings[K]
 // --------------------------------------------------------------------------- files
 
 const folder = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(NAME, { create: true });
-export const fileOf = async (id: string, kind: 'pdf' | 'stacks') => (await (await folder()).getFileHandle(`${id}.${kind}`)).getFile();
+type FileKind = 'pdf' | 'epub' | 'stacks';
+export const fileOf = async (id: string, kind: FileKind) => (await (await folder()).getFileHandle(`${id}.${kind}`)).getFile();
 
 /** Something to be kept, read a part at a time: a file, or one that is still far. */
 export interface Source { size: number; part: (start: number, end: number) => Promise<ArrayBuffer> }
 export const local = (file: File): Source => ({ size: file.size, part: (start, end) => file.slice(start, end).arrayBuffer() });
 
 /** Copies a file, a part at a time. The one that was there stays until the new one is whole. */
-export async function keepFile(id: string, kind: 'pdf' | 'stacks', from: Source, progress: (part: number) => void) {
+export async function keepFile(id: string, kind: FileKind, from: Source, progress: (part: number) => void) {
   const files = await folder();
   const name = `${id}.${kind}`;
   const handle = await files.getFileHandle(name, { create: true });
@@ -231,17 +234,17 @@ export async function keepFile(id: string, kind: 'pdf' | 'stacks', from: Source,
   }
 }
 /** Takes away a file that turned out not to be of the book. */
-export const dropFile = async (id: string, kind: 'pdf' | 'stacks') => (await folder()).removeEntry(`${id}.${kind}`).catch(() => {});
+export const dropFile = async (id: string, kind: FileKind) => (await folder()).removeEntry(`${id}.${kind}`).catch(() => {});
 
 /** The book leaves; what was done in it and is not in Zotero stays, and is there if it comes back. */
 export async function removeBook(id: string) {
   await write('books', (s) => s.delete(id));
   await write('zotero', (s) => s.delete(ofBook(id)));
   const files = await folder();
-  for (const kind of ['pdf', 'stacks']) await files.removeEntry(`${id}.${kind}`).catch(() => {});
+  for (const kind of ['pdf', 'epub', 'stacks']) await files.removeEntry(`${id}.${kind}`).catch(() => {});
 }
 
-/** The same PDF gives the same id: its size, and what is in its beginning and its end, where every change to a PDF shows. */
+/** The same file gives the same id: its size, and what is in its beginning and its end, where every change to a PDF shows, and to an EPUB, as the list of what is in it is at the end. */
 export async function idOf(pdf: File): Promise<string> {
   const part = 1 << 20;
   const said = new Blob([`${pdf.size}:`, pdf.slice(0, part), pdf.slice(Math.max(part, pdf.size - part))]);

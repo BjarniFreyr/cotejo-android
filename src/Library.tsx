@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { openBook } from './book';
+import { isEpub, openBook } from './book';
 import { completed } from './marks';
 import { Downloads, Wanted } from './Downloads';
 import { Asked } from './Correct';
@@ -12,19 +12,19 @@ const mb = (bytes: number) => (bytes < 2 ** 30 ? `${(bytes / 2 ** 20).toFixed(1)
 const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
 export const said = (e: unknown) => (e instanceof DOMException && e.name === 'QuotaExceededError' ? 'não há espaço no tablet' : e instanceof Error ? e.message : String(e));
 
-interface Pack { file: File; title: string; authors: string; year: number; pages: number; pdfSize: number; attachment?: string; made?: string; answered?: string[] }
+interface Pack { file: File; title: string; authors: string; year: number; pages: number; epub: boolean; pdfSize: number; attachment?: string; made?: string; answered?: string[] }
 
 /** Why a package cannot take the place of the one of a book that is here. */
 const refused = (old: Shelved | undefined, pack: Pack | null) =>
   !pack || old?.attachment === undefined ? '' : pack.attachment === undefined ? `O pacote de “${pack.title}” é mais antigo que o que já está aqui. Gere-o de novo no computador.`
     // Its highlights went to one library, and would seem to be lost in another.
-    : old.attachment && old.attachment !== pack.attachment ? `“${pack.title}” está ligado a outro PDF do Zotero, talvez de outra biblioteca. Se quiser mesmo trocar, exclua o livro do tablet antes.` : '';
+    : old.attachment && old.attachment !== pack.attachment ? `“${pack.title}” está ligado a outro ${pack.epub ? 'EPUB' : 'PDF'} do Zotero, talvez de outra biblioteca. Se quiser mesmo trocar, exclua o livro do tablet antes.` : '';
 
 async function packOf(file: File): Promise<Pack> {
   const book = await openBook(file);
-  return { file, title: book.work.title, authors: book.work.authors ?? '', year: book.work.year, pages: book.sizes.length, pdfSize: book.file.size, attachment: book.file.attachment, made: book.made, answered: book.answered };
+  return { file, title: book.work.title, authors: book.work.authors ?? '', year: book.work.year, pages: book.contents.length, epub: isEpub(book), pdfSize: book.file.size, attachment: book.file.attachment, made: book.made, answered: book.answered };
 }
-const aboutPack = (p: Pack) => ({ title: p.title, authors: p.authors, year: p.year, pages: p.pages, packSize: p.file.size, attachment: p.attachment, made: p.made });
+const aboutPack = (p: Pack) => ({ title: p.title, authors: p.authors, year: p.year, pages: p.pages, epub: p.epub, packSize: p.file.size, attachment: p.attachment, made: p.made });
 const fresh = (id: string, title: string, pdfSize: number): Shelved => ({ id, title, authors: '', year: 0, pages: 0, pdfSize, packSize: 0, added: new Date().toISOString(), opened: '', place: null, zoom: 1 });
 
 /** Puts a package in its place, and gives to what was done here before what this one has and the old one did not. */
@@ -38,7 +38,7 @@ async function keepPack(id: string, pack: Pack) {
 /** Puts files in the library, each package with its PDF: together, or a package alone for a book that is already there. */
 async function add(files: File[], say: (text: string) => void): Promise<string[]> {
   const problems: string[] = [];
-  const pdfs: File[] = [];
+  const books: { file: File; epub: boolean }[] = [];
   const packs: Pack[] = [];
   let restored = 0;
   for (const file of files) { // by what is in them, as Android may change the names
@@ -46,31 +46,33 @@ async function add(files: File[], say: (text: string) => void): Promise<string[]
     try {
       const start = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
       if (start[0] === 0x1f && start[1] === 0x8b) packs.push(await packOf(file));
-      else if (new TextDecoder('latin1').decode(start).includes('%PDF-')) pdfs.push(file);
+      else if (new TextDecoder('latin1').decode(start).includes('%PDF-')) books.push({ file, epub: false });
+      else if (start[0] === 0x50 && start[1] === 0x4b && (/\.epub$/i.test(file.name) || new TextDecoder('latin1').decode(start).includes('application/epub+zip'))) books.push({ file, epub: true });
       else if (start[0] === 0x7b) {
         restored += await restore(file);
         sendSoon();
         problems.push(restored ? `Cópia de segurança: ${many(restored, 'destaque ou correção recuperado', 'destaques e correções recuperados')}.` : 'O que há nesta cópia já estava aqui.');
-      } else problems.push(`“${file.name}” não é um PDF nem um pacote do Stacks.`);
+      } else problems.push(`“${file.name}” não é um PDF, um EPUB nem um pacote do Stacks.`);
     } catch (e) {
       problems.push(`Não consegui ler “${file.name}”: ${said(e)}`);
     }
   }
-  const take = (pdf: File) => {
-    const i = packs.findIndex((p) => p.pdfSize === pdf.size);
+  const take = ({ file, epub }: { file: File; epub: boolean }) => {
+    const i = packs.findIndex((p) => p.epub === epub && p.pdfSize === file.size);
     // A single pair goes together even if the PDF is not the one Stacks read: the reader warns about it.
-    return i >= 0 ? packs.splice(i, 1)[0] : pdfs.length === 1 && packs.length === 1 ? packs.splice(0, 1)[0] : null;
+    return i >= 0 ? packs.splice(i, 1)[0] : books.length === 1 && packs.length === 1 && packs[0].epub === epub ? packs.splice(0, 1)[0] : null;
   };
-  for (const pdf of pdfs) {
-    const pack = take(pdf);
-    const title = pack?.title ?? pdf.name.replace(/\.pdf$/i, '');
+  for (const { file: pdf, epub } of books) {
+    const pack = take({ file: pdf, epub });
+    const title = pack?.title ?? pdf.name.replace(/\.(pdf|epub)$/i, '');
     try {
       const id = await idOf(pdf);
       const old = (await allBooks()).find((b) => b.id === id);
       const why = refused(old, pack);
       if (why) { problems.push(why); continue; }
+      if (epub && !pack && !old) { problems.push(`“${title}” é um EPUB, e só abre com o pacote do Stacks. Escolha os dois juntos.`); continue; }
       const progress = (part: number) => say(`Guardando “${title}”… ${Math.round(part * 100)}%`);
-      if (!old) await keepFile(id, 'pdf', local(pdf), progress);
+      if (!old) await keepFile(id, epub ? 'epub' : 'pdf', local(pdf), progress);
       if (pack) await keepPack(id, pack);
       await putBook({ ...fresh(id, title, pdf.size), ...old, ...(pack && aboutPack(pack)) });
     } catch (e) {
@@ -79,7 +81,7 @@ async function add(files: File[], say: (text: string) => void): Promise<string[]
   }
   for (const pack of packs) {
     const book = (await allBooks()).find((b) => b.pdfSize === pack.pdfSize);
-    if (!book) { problems.push(`Falta o PDF de “${pack.title}”. Escolha o PDF e o pacote juntos.`); continue; }
+    if (!book) { problems.push(`Falta o ${pack.epub ? 'EPUB' : 'PDF'} de “${pack.title}”. Escolha o ${pack.epub ? 'EPUB' : 'PDF'} e o pacote juntos.`); continue; }
     const why = refused(book, pack);
     if (why) { problems.push(why); continue; }
     try {
@@ -104,15 +106,16 @@ async function download(from: Koofr, wanted: Wanted[], say: (text: string) => vo
       const old = (await allBooks()).find((b) => b.id === w.id);
       const why = refused(old, pack);
       if (why) { problems.push(why); continue; }
+      const kind = pack.epub ? 'epub' : 'pdf';
       if (!old) {
-        await keepFile(w.id, 'pdf', there(from, w.pdf), (part) => say(`Baixando “${w.title}”… ${Math.round(part * 100)}%`));
-        if (await idOf(await fileOf(w.id, 'pdf')) !== w.id) throw new Error('o PDF não chegou como saiu do computador. Tente de novo.');
+        await keepFile(w.id, kind, there(from, w.pdf), (part) => say(`Baixando “${w.title}”… ${Math.round(part * 100)}%`));
+        if (await idOf(await fileOf(w.id, kind)) !== w.id) throw new Error(`o ${pack.epub ? 'EPUB' : 'PDF'} não chegou como saiu do computador. Tente de novo.`);
       }
       await keepPack(w.id, pack);
       await putBook({ ...fresh(w.id, pack.title, w.pdf.size), ...(await allBooks()).find((b) => b.id === w.id), ...aboutPack(pack) });
     } catch (e) {
       problems.push(`Não consegui baixar “${w.title}”: ${said(e)}`);
-      if (!(await allBooks()).some((b) => b.id === w.id)) for (const kind of ['pdf', 'stacks'] as const) await dropFile(w.id, kind); // nothing is left of half a book
+      if (!(await allBooks()).some((b) => b.id === w.id)) for (const kind of ['pdf', 'epub', 'stacks'] as const) await dropFile(w.id, kind); // nothing is left of half a book
     }
   }
   await awake?.release().catch(() => {});
@@ -186,7 +189,7 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
       {update && <p className="card p-3 flex items-center gap-3 text-sm"><span className="flex-1">Há uma versão nova do leitor. Seus livros e destaques ficam como estão.</span><button className="btn" disabled={!!busy} onClick={update}>Atualizar</button></p>}
       {busy && <p className="card p-3 text-sm" role="status">{busy} Não feche o leitor.</p>}
       {said_.map((s, i) => <p key={i} className="card p-3 text-sm break-words" role="alert">{s}</p>)}
-      {shelf && !shelf.books.length && !busy && <p className="text-muted">Escolha o PDF e o pacote <b>.stacks</b> de cada livro; pode ser vários de uma vez. Eles são copiados para o leitor, e não saem do tablet. Sem o pacote, o PDF abre sem as citações, e não há como destacar.</p>}
+      {shelf && !shelf.books.length && !busy && <p className="text-muted">Escolha o PDF ou EPUB e o pacote <b>.stacks</b> de cada livro; pode ser vários de uma vez. Eles são copiados para o leitor, e não saem do tablet. Sem o pacote, um PDF abre sem as citações, e não há como destacar.</p>}
       <ul className="space-y-2">
         {shelf?.books.map((b) => {
           const marks = shelf.marks.get(b.id) ?? 0;
@@ -196,7 +199,7 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
                 <span className="block font-medium break-words">{b.title}</span>
                 {(b.authors || b.year > 0) && <span className="block text-sm text-muted break-words">{[b.authors, b.year > 0 && b.year].filter(Boolean).join(', ')}</span>}
                 <span className="block text-sm text-muted">{[
-                  b.place ? `Página ${b.place.page + 1}${b.pages ? ` de ${b.pages}` : ''}` : 'Ainda não aberto',
+                  b.place ? `${b.epub ? 'Parte' : 'Página'} ${b.place.page + 1}${b.pages ? ` de ${b.pages}` : ''}` : 'Ainda não aberto',
                   marks > 0 && many(marks, 'destaque feito aqui', 'destaques feitos aqui'), mb(b.pdfSize + b.packSize), !b.packSize && 'sem o pacote',
                 ].filter(Boolean).join(' · ')}</span>
               </button>

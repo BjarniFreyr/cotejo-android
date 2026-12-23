@@ -1,3 +1,4 @@
+import { addressOf, pageOfAddress, placeOfAddress, placeOfText } from './address';
 import type { Mark, Page } from './book';
 import type { Change, Saved, There } from './states';
 import { equalIn } from './states';
@@ -114,9 +115,42 @@ export function placesOf(pages: Page[], { position, places }: Saved): { page: nu
   });
 }
 
-export function newMark(pages: Page[], range: Range, kind: Kind, color: string): Saved {
+/** The page to cite at a place, as `printed_at` of Stacks says it; in an EPUB that does not tell its pages, chapter and paragraph. */
+export function printedAt(page: Page, offset: number): string {
+  if (!page.format) return page.layout?.printed_page ?? '';
+  const label = page.format.breaks.findLast(([at]) => at <= offset)?.[1] ?? page.layout!.printed_page;
+  return label || `“${page.format.title.slice(0, 60) || page.page_num}”, § ${page.text.slice(0, offset).split('\n').length}`;
+}
+
+/** The place of a passage of an EPUB as `_in_epub` of Stacks writes it, or null if it cannot be told. */
+function addressed(page: Page, start: number, end: number): Pick<Saved, 'label' | 'sort' | 'position'> | null {
+  const found = page.address && addressOf(page.address, page.page_num, page.text, start, end);
+  if (!found) return null;
+  const label = printedAt(page, start);
+  return {
+    label: label.includes('§') ? '' : label, sort: found.sort,
+    position: JSON.stringify({ type: 'FragmentSelector', conformsTo: 'http://www.idpf.org/epub/linking/cfi/epub-cfi.html', value: found.cfi }),
+  };
+}
+
+/** Where a highlight is in the text of an EPUB: by its address or, if it leads nowhere, by what it says. */
+function stretchOf(pages: Page[], { position, text }: Saved): { page: number; start: number; end: number } | null {
+  let cfi = '';
+  try { cfi = String(JSON.parse(position || '{}').value ?? ''); } catch { /* it is not of an EPUB */ }
+  const page = pages[pageOfAddress(cfi) - 1];
+  const found = page && ((page.address && placeOfAddress(page.address, page.text, cfi)) || placeOfText(page.text, text));
+  return found ? { page: page.page_num, start: found[0], end: found[1] } : null;
+}
+
+/** A highlight over a passage. Null is that this page of an EPUB cannot have any. */
+export function newMark(pages: Page[], range: Range, kind: Kind, color: string): Saved | null {
   const placed = pages.slice(range[0][0] - 1, range[1][0]).map((page) => ({ page, boxes: boxesIn(page, range) })).filter((p) => p.boxes.length > 0);
   const about = { kind, color, comment: '', tags: [], text: [...textOf(pages, range)].slice(0, MAX_TEXT).join('') };
+  const first = pages[range[0][0] - 1];
+  if (first.format) {
+    const place = addressed(first, range[0][1], range[1][1]);
+    return place && { ...about, ...place };
+  }
   if (!placed.length || !placed.every((p) => p.page.layout)) return { ...about, places: placed.map(({ page, boxes }) => ({ page: page.page_num, boxes })) };
   const { page } = placed[0];
   return { ...about, ...located(placed, page.page_num === range[0][0] ? range[0][1] : page.layout!.body[0]) };
@@ -215,6 +249,11 @@ function over(pages: Page[], states: Map<string, Saved | null>): Page[] {
   for (const [key, now] of states) {
     if (!now || stays(key)) continue;
     const { places: _, ...about } = now;
+    if (pages[0]?.format) {
+      const at = stretchOf(pages, now);
+      if (at) made.set(at.page, [...(made.get(at.page) ?? []), { ...about, id: 0, key, start: at.start, end: at.end }]);
+      continue;
+    }
     for (const { page, boxes } of placesOf(pages, now)) if (pages[page - 1]) made.set(page, [...(made.get(page) ?? []), { ...about, id: 0, key, boxes, ...(TEXT.includes(now.kind) ? under(pages[page - 1], boxes, now.text) : {}) }]);
   }
   return pages.map((page) => {

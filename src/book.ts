@@ -1,4 +1,5 @@
 import type { Citation, Note, OutlineEntry, PageContent } from './types';
+import type { Addresses } from './address';
 import { keyed } from './marks';
 import type { Listed, Said } from './requests';
 import { boxesOf, highlightsAt, markerOf, onPage, whatIsAt, wordAt } from './text';
@@ -8,7 +9,7 @@ interface InZotero { key: string; embedded: boolean; label: string; sort: string
 type Packed = PageContent['highlights'][number] & { tags: string[] } & Partial<InZotero>;
 /** `key` says which highlight it is, also in the next package of the same book: see `keyed` in marks.ts. */
 export type Mark = Packed & { key: string };
-/** What `FORMAT` 2 has of a page and 1 did not, to say where a passage is as Zotero does. */
+/** What `FORMAT` 2 has of a page and 1 did not, to say where a passage is as Zotero does. An EPUB (`FORMAT` 3) has no sizes and no `matrix`: see `address`. */
 interface Layout {
   height: number;
   width: number;
@@ -23,8 +24,9 @@ interface Layout {
   /** The numbers that call the notes, which are not part of what the text says. */
   markers: [start: number, end: number][];
 }
-export type Page = Omit<PageContent, 'highlights'> & { highlights: Mark[]; layout?: Layout };
-type PackedPage = { page_num: number; printed_page: string; width: number; height: number; text: string; words: PageContent['words']; highlights: Packed[] } & Partial<Layout>;
+/** `address` is of an EPUB: what gives the places of Zotero, or null where no highlight can be made. */
+export type Page = Omit<PageContent, 'highlights'> & { highlights: Mark[]; layout?: Layout; address?: Addresses | null };
+type PackedPage = { page_num: number; printed_page: string; text: string; highlights: Packed[]; words?: PageContent['words']; format?: PageContent['format']; address?: Addresses | null } & Partial<Layout>;
 
 /** What `backend/app/services/tablet.py` of Stacks writes. */
 interface Bundle {
@@ -35,7 +37,7 @@ interface Bundle {
   reading?: number;
   /** `attachment` is the key of the PDF in Zotero, empty if it did not come from there. */
   file: { size: number; attachment?: string };
-  outline: Omit<OutlineEntry, 'offset'>[];
+  outline: (Omit<OutlineEntry, 'offset'> & { offset?: number })[];
   pages: PackedPage[];
   notes: Note[];
   citations: Citation[];
@@ -46,10 +48,13 @@ interface Bundle {
 
 export interface Book extends Omit<Bundle, 'pages' | 'citations'> {
   citations: Said[];
+  /** None in an EPUB, which has only text. */
   sizes: { width: number; height: number; label: string }[];
   /** One per page, or none for a PDF opened alone. */
   contents: Page[];
 }
+/** Whether it is an EPUB: its pages are the files of the book, usually chapters. */
+export const isEpub = (book: Pick<Bundle, 'format'> | null) => book?.format === 3;
 
 /** What was touched: a note or some citations and, if there is one there, a highlight, by its key as it may change. */
 export interface Touched { citations: Said[]; note: Note | null; mark: string | null }
@@ -61,7 +66,7 @@ export async function openBook(file: Blob): Promise<Book> {
   } catch {
     throw new Error('Não consegui abrir o pacote. Copie-o de novo para o tablet e adicione-o outra vez.');
   }
-  if (data.format !== 1 && data.format !== 2) throw new Error('Este pacote é de outra versão. Atualize o leitor ou gere o pacote de novo no computador.');
+  if (![1, 2, 3].includes(data.format)) throw new Error('Este pacote é de outra versão. Atualize o leitor ou gere o pacote de novo no computador.');
   const notes = new Map<number, Note[]>();
   for (const n of data.notes) {
     const on = new Set(n.parts.flatMap(([a, b]) => Array.from({ length: b[0] - a[0] + 1 }, (_, i) => a[0] + i)));
@@ -71,11 +76,11 @@ export async function openBook(file: Blob): Promise<Book> {
   const highlights = keyed(data.pages);
   return {
     ...data,
-    sizes: data.pages.map((p) => ({ width: p.width, height: p.height, label: p.printed_page })),
+    sizes: isEpub(data) ? [] : data.pages.map((p) => ({ width: p.width!, height: p.height!, label: p.printed_page })),
     contents: data.pages.map((p, i) => ({
-      page_num: p.page_num, text: p.text, words: p.words, highlights: highlights[i], format: null, notes: notes.get(p.page_num) ?? [],
+      page_num: p.page_num, text: p.text, words: p.words ?? [], highlights: highlights[i], format: p.format ?? null, address: p.address, notes: notes.get(p.page_num) ?? [],
       // A page that was only looked at, without a text of its own, has no matrix.
-      layout: p.matrix?.length ? { width: p.width, height: p.height, printed_page: p.printed_page, matrix: p.matrix, body: p.body!, holes: p.holes!, markers: p.markers! } : undefined,
+      layout: p.format || p.matrix?.length ? { width: p.width ?? 0, height: p.height ?? 0, printed_page: p.printed_page, matrix: p.matrix ?? [], body: p.body!, holes: p.holes!, markers: p.markers! } : undefined,
     })),
   };
 }

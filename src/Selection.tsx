@@ -1,5 +1,5 @@
 import { RefObject, useEffect, useRef, useState } from 'react';
-import type { Book, Page } from './book';
+import type { Page } from './book';
 import { Range, wordAt } from './text';
 import { COLORS, Kind, boxesIn } from './marks';
 
@@ -8,7 +8,8 @@ const HANDLE = 44;
 const EDGE = 48; // how near the edge of the screen a selection scrolls the pages
 
 type Word = Page['words'][number];
-interface Found { page: Page; word: Word }
+/** `sheet` is what of the pages the word is on: see `Geometry`. */
+interface Found { page: Page; word: Word; sheet: number }
 
 /** A finger or a pen on the pages that may be selecting. A finger only selects after it holds still; until then it scrolls. */
 export interface Gesture {
@@ -36,10 +37,28 @@ export interface Gesture {
 /** A passage that was touched and can be changed: of a highlight, by its key, or of a citation. */
 export interface Selected { mark: string | null; range: Range }
 
-export interface Geometry { width: number; left: number; tops: number[]; pageAt: (y: number) => number; view: { width: number; height: number } }
+/**
+ * What scrolls is made of sheets, one under the other. In a PDF each is a page; in an EPUB, some paragraphs of one, as a page there is a whole
+ * chapter. The places are always those of the page.
+ */
+export interface Geometry {
+  left: number;
+  tops: number[];
+  view: { width: number; height: number };
+  /** The sheet at a height, from 0. */
+  sheetAt: (y: number) => number;
+  /** The sheet that has a place; the offset may be past the end of the page. */
+  sheetOf: (place: Range[0]) => number;
+  /** The page of a sheet, only with the words that are on it, in units of its own. */
+  pageOf: (sheet: number) => Page;
+  /** How many pixels one of those units is. */
+  scaleOf: (sheet: number) => number;
+  /** How many pages a highlight may go on to: Zotero takes two pages of a PDF in a row, and does not take one chapter and another. */
+  most: number;
+}
 
 const rangeOf = ({ page, word }: Found): Range => [[page.page_num, word[0]], [page.page_num, word[1]]];
-const isBefore = (a: Found, b: Found) => a.page.page_num < b.page.page_num || (a.page === b.page && a.word[0] <= b.word[0]);
+const isBefore = (a: Found, b: Found) => a.page.page_num < b.page.page_num || (a.page.page_num === b.page.page_num && a.word[0] <= b.word[0]);
 const between = (a: Found, b: Found): Range => (isBefore(a, b) ? [rangeOf(a)[0], rangeOf(b)[1]] : [rangeOf(b)[0], rangeOf(a)[1]]);
 const same = (a: Range | null, b: Range) => !!a && a.flat().join() === b.flat().join();
 
@@ -47,10 +66,9 @@ const same = (a: Range | null, b: Range) => !!a && a.flat().join() === b.flat().
  * Choosing a passage with a finger or a pen, and the bar that says what to do with it. A highlight or a citation that was touched has the same
  * handles, and no bar: what can be done with it is in the side panel. It is drawn over the pages, inside what scrolls.
  */
-export function Selection({ box, gesture, book, geometry, color, selected, onMark, onAdjust, onCopy }: {
+export function Selection({ box, gesture, geometry, color, selected, onMark, onAdjust, onCopy }: {
   box: RefObject<HTMLDivElement | null>;
   gesture: RefObject<Gesture | null>;
-  book: Book;
   geometry: Geometry;
   /** The last colour used, which underlining takes. */
   color: string;
@@ -65,7 +83,6 @@ export function Selection({ box, gesture, book, geometry, color, selected, onMar
   const passage = chosen ?? selected?.range ?? null;
   const bar = useRef<HTMLDivElement>(null);
 
-  const scaleOf = (page: Page) => geometry.width / book.sizes[page.page_num - 1].width;
   const choose = (range: Range, g: Gesture) => {
     g.range = range;
     (g.of ? setAdjusted : setChosen)((old) => (same(old, range) ? old : range));
@@ -76,29 +93,30 @@ export function Selection({ box, gesture, book, geometry, color, selected, onMar
     const el = box.current!;
     const rect = el.getBoundingClientRect();
     const [x, y] = [clientX - rect.left + el.scrollLeft - geometry.left, clientY - rect.top + el.scrollTop];
-    const page = book.contents[geometry.pageAt(y)];
-    if (g && !(g.of && !g.of.mark) && Math.abs(page.page_num - g.from.page.page_num) > 1) { // Zotero takes two pages in a row, and no more; a citation is not in it
+    const sheet = geometry.sheetAt(y);
+    const page = geometry.pageOf(sheet);
+    if (g && !(g.of && !g.of.mark) && Math.abs(page.page_num - g.from.page.page_num) > geometry.most) { // a citation is not in Zotero
       const by = Math.sign(page.page_num - g.from.page.page_num);
-      const next = book.contents[g.from.page.page_num - 1 + by];
-      const word = next.words.at(by > 0 ? -1 : 0);
-      return word ? { page: next, word } : null;
+      const last = geometry.sheetOf([g.from.page.page_num + by * geometry.most, by > 0 ? Infinity : 0]);
+      const word = geometry.pageOf(last).words.at(by > 0 ? -1 : 0);
+      return word ? { page: geometry.pageOf(last), word, sheet: last } : null;
     }
-    const scale = scaleOf(page);
-    const [px, py] = [x / scale, (y - geometry.tops[page.page_num - 1]) / scale];
-    if (g && g.last.page.page_num === page.page_num) {
+    const scale = geometry.scaleOf(sheet);
+    const [px, py] = [x / scale, (y - geometry.tops[sheet]) / scale];
+    if (g && g.last.sheet === sheet) {
       const [, , , top, , bottom] = g.last.word;
       const slack = 0.35 * (bottom - top);
       if (py > top - slack && py < bottom + slack) {
         const line = page.words.filter((w) => Math.min(w[5], bottom) - Math.max(w[3], top) > 0.5 * Math.min(w[5] - w[3], bottom - top));
-        return { page, word: wordAt({ ...page, words: line }, px, (top + bottom) / 2, Infinity)! };
+        return { page, sheet, word: wordAt({ ...page, words: line }, px, (top + bottom) / 2, Infinity)! };
       }
     }
     const word = wordAt(page, px, py, reach / scale);
-    return word && { page, word };
+    return word && { page, word, sheet };
   };
 
-  const now = useRef({ find, choose, chosen, passage, selected, onAdjust, geometry, book, scaleOf });
-  now.current = { find, choose, chosen, passage, selected, onAdjust, geometry, book, scaleOf };
+  const now = useRef({ find, choose, chosen, passage, selected, onAdjust, geometry });
+  now.current = { find, choose, chosen, passage, selected, onAdjust, geometry };
 
   useEffect(() => { // not through React, whose listeners cannot stop the browser from scrolling
     const el = box.current!;
@@ -163,25 +181,26 @@ export function Selection({ box, gesture, book, geometry, color, selected, onMar
         return;
       }
       drop();
-      const { find, chosen, passage, selected, book, geometry, scaleOf } = now.current;
+      const { find, chosen, passage, selected, geometry } = now.current;
       const common = { fixed: null, of: null, range: null, id: e.pointerId, pen, startX: e.clientX, startY: e.clientY, since: e.timeStamp, x: e.clientX, y: e.clientY, timer: 0 };
       const edge = target.closest<HTMLElement>('[data-edge]')?.dataset.edge;
       if (edge && passage) {
         // The passage of a citation may begin or end between words.
-        const wordOf = ([page, offset]: Range[0], last: boolean): Found | null => {
-          const content = book.contents[page - 1];
+        const wordOf = (place: Range[0], last: boolean): Found | null => {
+          const [sheet, offset] = [geometry.sheetOf(place), place[1]];
+          const content = geometry.pageOf(sheet);
           const word = last ? content.words.findLast((w) => w[0] <= offset) : content.words.find((w) => offset < w[1]);
-          return word ? { page: content, word } : null;
+          return word ? { page: content, word, sheet } : null;
         };
         const ends = [wordOf(passage[0], false), wordOf([passage[1][0], passage[1][1] - 1], true)];
         const other = edge === 'start' ? 1 : 0;
         const [last, from] = edge === 'start' ? ends : [ends[1], ends[0]];
         if (!last || !from) return;
         const rect = el.getBoundingClientRect();
-        const scale = scaleOf(last.page);
+        const scale = geometry.scaleOf(last.sheet);
         const [x0, y0, x1, y1] = last.word.slice(2);
         const x = rect.left - el.scrollLeft + geometry.left + (edge === 'start' ? x0 + 1 : x1 - 1) * scale;
-        const y = rect.top - el.scrollTop + geometry.tops[last.page.page_num - 1] + ((y0 + y1) / 2) * scale;
+        const y = rect.top - el.scrollTop + geometry.tops[last.sheet] + ((y0 + y1) / 2) * scale;
         gesture.current = { ...common, on: false, from, fixed: { end: other, place: passage[other] }, of: chosen ? null : selected, last, dx: x - e.clientX, dy: y - e.clientY };
         begin();
         return;
@@ -189,7 +208,7 @@ export function Selection({ box, gesture, book, geometry, color, selected, onMar
       if (!pen && (performance.now() - scrolledAt < 150 || Math.max(e.width, e.height) > 90)) return; // it stops the pages, or is a palm
       let found = find(e.clientX, e.clientY, 24);
       if (!found) return; // on the margin even a pen scrolls
-      const dy = pen ? -0.2 * (found.word[5] - found.word[3]) * scaleOf(found.page) : 0; // a stroke just under a line is meant for it
+      const dy = pen ? -0.2 * (found.word[5] - found.word[3]) * geometry.scaleOf(found.sheet) : 0; // a stroke just under a line is meant for it
       found = find(e.clientX, e.clientY + dy, 24) ?? found;
       gesture.current = { ...common, on: false, from: found, last: found, dx: 0, dy };
       gesture.current.timer = window.setTimeout(press, PRESS);
@@ -260,10 +279,11 @@ export function Selection({ box, gesture, book, geometry, color, selected, onMar
   }, []);
 
   const shown = adjusted ?? passage;
-  const covers = shown ? book.contents.slice(shown[0][0] - 1, shown[1][0]).flatMap((page) => {
-    const scale = scaleOf(page);
+  const first = shown ? geometry.sheetOf(shown[0]) : 0;
+  const covers = shown ? Array.from({ length: geometry.sheetOf([shown[1][0], shown[1][1] - 1]) - first + 1 }, (_, i) => first + i).flatMap((sheet) => {
+    const [page, scale] = [geometry.pageOf(sheet), geometry.scaleOf(sheet)];
     const own = !chosen && !adjusted && selected!.mark && page.highlights.find((m) => m.key === selected!.mark)?.boxes;
-    return (own || boxesIn(page, shown)).map(([x0, y0, x1, y1]) => ({ left: geometry.left + x0 * scale, top: geometry.tops[page.page_num - 1] + y0 * scale, width: (x1 - x0) * scale, height: (y1 - y0) * scale }));
+    return (own || boxesIn(page, shown)).map(([x0, y0, x1, y1]) => ({ left: geometry.left + x0 * scale, top: geometry.tops[sheet] + y0 * scale, width: (x1 - x0) * scale, height: (y1 - y0) * scale }));
   }) : [];
   const [head, tail] = [covers[0], covers.at(-1)];
 
@@ -277,7 +297,7 @@ export function Selection({ box, gesture, book, geometry, color, selected, onMar
     b.style.top = `${Math.min(high, Math.max(low, under <= high ? under : over))}px`;
     b.style.left = `${Math.max(el.scrollLeft + 8, Math.min(el.scrollLeft + el.clientWidth - b.offsetWidth - 8, (head.left + tail.left + tail.width) / 2 - b.offsetWidth / 2))}px`;
     b.style.visibility = 'visible';
-  }, [chosen, moving, geometry.width, geometry.view]);
+  }, [chosen, moving, geometry.tops, geometry.view]);
 
   if (!head || !tail) return null;
   const mark = (kind: Kind, with_: string) => { onMark(chosen!, kind, with_); setChosen(null); };

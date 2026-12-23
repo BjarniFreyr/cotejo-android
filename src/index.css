@@ -33,6 +33,15 @@
   .label { @apply block text-xs text-muted mb-1; }
   .quote { font-family: Georgia, serif; @apply text-[15px] leading-relaxed; }
   .error { @apply border border-[#7f2d2d] bg-[#2a1416] text-[#ffb4b4] rounded px-3 py-2 text-sm my-2; }
+  /* The text of an EPUB, on white. Its boxes are measured apart (paper.ts), so all that gives it its shape is here and in the size of its letters. */
+  .paper-text { font-family: Georgia, 'Noto Serif', serif; line-height: 1.6; overflow-wrap: anywhere; padding-inline: min(1.5em, 2.2rem); }
+  .paper-text p { padding-bottom: 0.7em; }
+  .paper-text h2 { font-size: 1.25em; font-weight: 600; line-height: 1.35; padding-block: 0.8em 0.7em; }
+  .paper-text .quoted { font-size: 0.95em; margin-left: 1.5em; }
+  .paper-text i { font-style: italic; }
+  .paper-text b { font-weight: 600; }
+  .paper-text sup { font-size: 0.7em; line-height: 0; vertical-align: super; position: static; }
+  .paper-text .printed::before { content: 'p. ' attr(data-label); font: 0.65em system-ui, sans-serif; color: #475569; border: 1px solid #cbd5e1; border-radius: 3px; padding: 0 0.3em; margin-inline: 0.3em; }
   .prose { @apply space-y-2 leading-relaxed; }
   .prose :is(h1, h2, h3) { @apply font-semibold; }
   .prose ul { @apply list-disc pl-5; }

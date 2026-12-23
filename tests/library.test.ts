@@ -105,7 +105,7 @@ test('files that do not go together are refused, with the reason', async () => {
   writeFileSync(join(folder, 'letter.txt'), 'Dear reader');
   await add('other.stacks', 'letter.txt');
   expect(await text()).toContain('Falta o PDF de “Another Book”');
-  expect(await text()).toContain('“letter.txt” não é um PDF nem um pacote do Stacks.');
+  expect(await text()).toContain('“letter.txt” não é um PDF, um EPUB nem um pacote do Stacks.');
   // A PDF alone opens, without citations and without highlights.
   writeFileSync(join(folder, 'alone.pdf'), Buffer.concat([readFileSync(join(folder, 'book.pdf')), Buffer.from('\n')]));
   await add('alone.pdf');

@@ -3,15 +3,16 @@ import { createRoot } from 'react-dom/client';
 import './index.css';
 import { SOURCE_KINDS, STANCES, pageLabel } from './types';
 import { Range, beginningOf, citedKey, passageOf } from './text';
-import { Book, Mark, Touched, openBook, touch } from './book';
+import { Book, Mark, Page, Touched, isEpub, openBook, touch } from './book';
 import { Codebook, codesOf, isCode, keyOf, withCode, withoutCode } from './codes';
 import { Asked, Correct } from './Correct';
 import { Coding, MarkCodes } from './Picker';
 import { sendSoon, startAsking } from './koofr';
 import { Before, Name, Request, Said, Wish, backTo, doubtful, namesOf, sameCited, wish, wishes, withRequests } from './requests';
 import { Library, said } from './Library';
-import { COLORS, completed, findMark, lostFrom, newKey, newMark, onText, rangeOfMark, statesOf, textOf, withChanges, withZotero } from './marks';
-import { Pages, Target } from './Pages';
+import { COLORS, Kind, completed, findMark, lostFrom, newKey, newMark, onText, printedAt, rangeOfMark, statesOf, textOf, withChanges, withZotero } from './marks';
+import { Chapters } from './Chapters';
+import { Over, Pages, Target } from './Pages';
 import { Selected, Selection } from './Selection';
 import { watchVersions } from './pwa';
 import { merge, nextChange } from './states';
@@ -20,7 +21,8 @@ import { Stuck, Zotero, isStuck } from './Zotero';
 import { Change, Saved, Shelved, There, allBooks, allChanges, changeRequests, complete, fileOf, forgetAnswered, isWaiting, keepMark, kept, setSetting, setting, updateBook } from './store';
 import { PDFDocumentProxy, openPdf } from './pdf';
 
-interface Opened { doc: PDFDocumentProxy; book: Book | null; changes: Change[]; there: There[]; requests: Request[]; shelved: Shelved; warning: string; bytesRead: () => number; ms: number }
+/** `doc` is null in an EPUB, whose text comes in the package. */
+interface Opened { doc: PDFDocumentProxy | null; count: number; book: Book | null; changes: Change[]; there: There[]; requests: Request[]; shelved: Shelved; warning: string; bytesRead: () => number; ms: number }
 
 const mb = (bytes: number) => `${(bytes / 2 ** 20).toFixed(1).replace('.', ',')} MB`;
 /** The clipboard proper may be refused. */
@@ -39,24 +41,24 @@ async function copy(text: string) {
 
 async function openShelved(shelved: Shelved): Promise<Opened> {
   const start = performance.now();
-  const [pdf, pack] = await Promise.all([fileOf(shelved.id, 'pdf'), shelved.packSize ? fileOf(shelved.id, 'stacks') : null]);
+  const [file, pack] = await Promise.all([fileOf(shelved.id, shelved.epub ? 'epub' : 'pdf'), shelved.packSize ? fileOf(shelved.id, 'stacks') : null]);
   const book = pack && await openBook(pack);
   // A safety copy may have brought back changes from before the package had what Zotero needs.
   if (book?.made) await complete(shelved.id, completed(book.contents, (await kept(shelved.id)).changes));
   // The same with requests that Stacks had answered.
   const requests = await forgetAnswered(shelved.id, book?.answered);
   const { changes, there } = await kept(shelved.id);
-  const { doc, bytesRead } = await openPdf(pdf, (e) => alert(`Não consegui ler o PDF: ${said(e)}. Feche o livro e abra-o de novo.`));
-  if (book && book.sizes.length !== doc.numPages) {
+  const { doc, bytesRead } = shelved.epub ? { doc: null, bytesRead: () => 0 } : await openPdf(file, (e) => alert(`Não consegui ler o PDF: ${said(e)}. Feche o livro e abra-o de novo.`));
+  if (doc && book && book.sizes.length !== doc.numPages) {
     doc.loadingTask.destroy();
     throw new Error(`O pacote é de outro arquivo: tem ${book.sizes.length} páginas, e o PDF tem ${doc.numPages}.`);
   }
   const lost = book ? lostFrom(book.contents, new Map(changes.map((c) => [c.key, c]))).size : 0;
   const warning = [
-    book && book.file.size !== pdf.size && 'O PDF não é igual ao que o Stacks leu. As marcas podem estar fora do lugar.',
+    book && book.file.size !== file.size && (doc ? 'O PDF não é igual ao que o Stacks leu. As marcas podem estar fora do lugar.' : 'O EPUB não é igual ao que o Stacks leu. Os destaques podem sair do lugar no Zotero.'),
     lost > 0 && `Você mudou ${lost === 1 ? 'um destaque que não está' : `${lost} destaques que não estão`} mais neste pacote. O que você fez continua guardado, mas não aparece.`,
   ].filter(Boolean).join(' ');
-  return { doc, book, changes, there, requests, shelved, bytesRead, warning, ms: performance.now() - start };
+  return { doc, count: doc?.numPages ?? book!.contents.length, book, changes, there, requests, shelved, bytesRead, warning, ms: performance.now() - start };
 }
 
 function App() {
@@ -71,7 +73,7 @@ function App() {
       const o = await openShelved(book);
       setOpened(o);
       // Only a book that did open is opened again by itself, or a broken one would close the way to the others.
-      await updateBook(book.id, { opened: new Date().toISOString(), pages: o.doc.numPages });
+      await updateBook(book.id, { opened: new Date().toISOString(), pages: o.count });
       await setSetting('reading', book.id);
     } catch (e) {
       setProblem(`Não consegui abrir “${book.title}”: ${said(e)}`);
@@ -90,10 +92,11 @@ function App() {
       await open(book);
     })().catch(() => setWait(false)); // the library says what is wrong
   }, []);
-  if (opened) return <Reader opened={opened} onClose={() => { setOpened(null); setSetting('reading', '').catch(() => {}); opened.doc.loadingTask.destroy(); }} />;
+  if (opened) return <Reader opened={opened} onClose={() => { setOpened(null); setSetting('reading', '').catch(() => {}); opened.doc?.loadingTask.destroy(); }} />;
   return wait ? <p className="min-h-dvh flex items-center justify-center text-muted text-base">Abrindo…</p> : <Library problem={problem} update={update} onOpen={open} />;
 }
 
+const NO_PLACE = 'Não dá para destacar neste capítulo';
 const MAX_RECENT = 8;
 const MAX_PASSAGE = 6000; // characters: that of a citation in Stacks
 /** What was done, to be undone: to a highlight, or to what was wanted of some citations. */
@@ -101,7 +104,8 @@ type Step = { key: string; before: Saved | null; after: Saved | null; what: stri
 type Side = 'cited' | 'outline' | 'zotero' | 'measures' | null;
 
 function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
-  const { doc, shelved } = opened;
+  const { doc, count, shelved } = opened;
+  const epub = isEpub(opened.book);
   const [changes, setChanges] = useState(() => new Map(opened.changes.map((c) => [c.key, c])));
   /** What Zotero had when it was last asked, or null if it never was: then the highlights are those of the package. */
   const [there, setThere] = useState(() => (shelved.zotero?.at ? { marks: opened.there, at: shelved.zotero.at } : null));
@@ -124,11 +128,14 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   const [trouble, setTrouble] = useState('');
   const [color, setColor] = useState(COLORS[0][0]);
   const [notice, setNotice] = useState('');
-  const [sizes, setSizes] = useState(() => book?.sizes ?? Array.from({ length: doc.numPages }, () => ({ width: 595, height: 842, label: '' })));
+  const [sizes, setSizes] = useState(() => book?.sizes ?? Array.from({ length: count }, () => ({ width: 595, height: 842, label: '' })));
   const [zoom, setZoom] = useState(shelved.zoom);
   const [page, setPage] = useState((shelved.place?.page ?? 0) + 1);
+  /** In an EPUB, what is being read of the page, which is a whole chapter. */
+  const [stretch, setStretch] = useState<[number, number] | null>(null);
+  const [printed, setPrinted] = useState('');
   const [target, setTarget] = useState<Target | null>(null);
-  const [back, setBack] = useState<number[]>([]);
+  const [back, setBack] = useState<Target[]>([]);
   const [side, setSide] = useState<Side>(book ? 'cited' : null);
   const [touchedThen, setTouched] = useState<Touched | null>(null);
   /** The citations are as they are now, and not as they were when they were touched. */
@@ -136,14 +143,35 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   /** The doubtful citations being checked, one after the other, and which one it is. */
   const [queue, setQueue] = useState<{ ids: number[]; at: number } | null>(null);
   const drawn = useRef<{ page: number; ms: number }[]>([]);
-  const go = (to: number, offset: number | null = null) => {
-    if (!(to >= 1 && to <= doc.numPages)) return;
-    setBack((b) => [...b.slice(-19), page]);
-    setTarget({ page: to, offset });
+  /** Remembers where the reading is, to come back. */
+  const leave = () => {
+    const { place } = reading.current;
+    const spot = epub && place ? { page: place.page + 1, offset: Math.round(place.part * pages[place.page].text.length) } : { page, offset: null };
+    setBack((b) => [...b.slice(-19), spot]);
+  };
+  const go = (to: number, offset: number | null = null, top = false) => {
+    if (!(to >= 1 && to <= count)) return;
+    leave();
+    setTarget({ page: to, offset, top });
   };
   const show = (which: Side) => { setSide(side === which ? null : which); setTouched(null); setQueue(null); };
-  const here = useMemo(() => (book?.citations ?? []).filter((c) => (c.start_page ? c.start_page <= page && page <= c.end_page : c.page_num === page)), [book, page]);
-  const label = sizes[page - 1]?.label;
+  const here = useMemo(() => {
+    const [from, to] = stretch ?? [0, Infinity];
+    const before = ([a, x]: [number, number], [b, y]: [number, number]) => a < b || (a === b && x < y);
+    return (book?.citations ?? []).filter((c) => (c.start_page ? before([c.start_page, c.start_pos], [page, to]) && before([page, from], [c.end_page, c.end_pos]) : !stretch && c.page_num === page));
+  }, [book, page, stretch]);
+  const label = epub ? printed : sizes[page - 1]?.label;
+  const askPage = () => {
+    const breaks = epub ? pages.flatMap((p) => p.format!.breaks.map(([offset, number]) => ({ page: p.page_num, offset, number }))) : [];
+    if (breaks.length) {
+      const typed = prompt(`Ir para a página impressa (${breaks[0].number} a ${breaks.at(-1)!.number})`)?.trim().toLowerCase();
+      const found = breaks.find((b) => b.number.toLowerCase() === typed);
+      if (found) go(found.page, found.offset); else if (typed) setNotice(`Este livro não tem a página ${typed}`);
+      return;
+    }
+    const n = Number(prompt(epub ? `Ir para a parte do livro (1 a ${count})` : `Ir para a página do PDF (1 a ${count})`));
+    if (n) go(Math.round(n));
+  };
 
   /** What is seen and what is kept change together. */
   const written = useRef(0);
@@ -218,7 +246,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
     if (range?.flat().join() === passageOf(as)?.flat().join()) range = null;
     const text = range && textOf(pages, range);
     if (text !== null && (!text || text.length > MAX_PASSAGE)) { setNotice(text ? 'O trecho é grande demais' : 'O trecho está vazio'); return; }
-    const want: Wish | null = range && { what: 'resize', passage: { start: range[0], end: range[1], text: text!, was: as.quote_passage, printed: sizes[range[1][0] - 1].label } };
+    const want: Wish | null = range && { what: 'resize', passage: { start: range[0], end: range[1], text: text!, was: as.quote_passage, printed: printedAt(pages[range[1][0] - 1], range[1][1] - 1) } };
     const before = wishes(requests, [own], 'passage');
     if (await ask((old) => wish(old, about, [own], want, newKey, 'passage'))) setPast((past) => [...past, { of: before }]);
   };
@@ -233,10 +261,29 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
     const range = c && !other && !c.gone && names.has(c.id) ? passageOf(c) : null;
     return range && { mark: null, range };
   }, [touched, pages, names]);
+  const adjust = ({ mark: key }: Selected, range: Range) => {
+    if (!key) { resize(touched!.citations[0], range); return; }
+    const made = newMark(pages, range, 'highlight', color);
+    if (!made) { setNotice(NO_PLACE); return; }
+    const { text, label, sort, position, places } = made;
+    change(key, { ...states.get(key)!, text, label, sort, position, places }, 'adjust');
+  };
+  const mark = (range: Range, kind: Kind, color: string) => {
+    const made = newMark(pages, range, kind, color);
+    if (!made) { setNotice(NO_PLACE); return; }
+    change(newKey(), made, 'add');
+    setColor(color);
+    setTouched((t) => (t?.mark ? null : t));
+  };
+  const over: Over = (box, gesture, geometry) => book && (
+    <Selection box={box} gesture={gesture} geometry={geometry} color={color} selected={selected} onAdjust={adjust} onMark={mark}
+      onCopy={(range) => copy(textOf(pages, range)).then((done) => setNotice(done ? 'Trecho copiado' : 'Não consegui copiar o trecho'))} />
+  );
+  const touchedAt = (content: Page, x: number, y: number, scale: number) => { const t = touch(book!, content, x, y, 18 / scale); setTouched(t); setQueue(null); if (t) setSide('cited'); };
   const doubts = useMemo(() => citations.filter(doubtful), [citations]);
   const check = (ids: number[], at: number) => {
     const c = citations.find((o) => o.id === ids[at])!;
-    if (!queue) setBack((b) => [...b.slice(-19), page]);
+    if (!queue) leave();
     setQueue({ ids, at });
     setTouched(ofCitation(book!, c));
     setTarget({ page: c.start_page || c.page_num, offset: c.start_page ? c.start_pos : null });
@@ -292,10 +339,10 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
     <div className="h-dvh flex flex-col text-base">
       <header className="flex flex-wrap items-center gap-2 p-2 border-b border-line bg-card [&_.btn]:!py-2 [&_.btn]:!px-3 [&_.btn]:!text-sm">
         <button className="btn" onClick={onClose}>Fechar</button>
-        {back.length > 0 && <button className="btn btn-primary" onClick={() => { setTarget({ page: back[back.length - 1], offset: null }); setBack(back.slice(0, -1)); }}>← Voltar</button>}
+        {back.length > 0 && <button className="btn btn-primary" onClick={() => { setTarget({ ...back[back.length - 1] }); setBack(back.slice(0, -1)); }}>← Voltar</button>}
         {past.length > 0 && <button className="btn" aria-label="Desfazer a última mudança" onClick={undo}>↶ Desfazer</button>}
         <p className="flex-1 min-w-24 truncate text-sm text-muted" role="status">{notice || (book?.work.title ?? shelved.title)}</p>
-        <button className="btn tabular-nums" onClick={() => { const n = Number(prompt(`Ir para a página do PDF (1 a ${doc.numPages})`)); if (n) go(Math.round(n)); }}>{label ? `p. ${label}` : 'PDF'} · {page}/{doc.numPages}</button>
+        <button className="btn tabular-nums" onClick={askPage}>{label ? `p. ${label}` : epub ? 'Parte' : 'PDF'} · {page}/{count}</button>
         <button className="btn" aria-label="Diminuir" onClick={() => setZoom((z) => Math.max(0.5, z / 1.2))}>−</button>
         <button className="btn" aria-label="Aumentar" onClick={() => setZoom((z) => Math.min(4, z * 1.2))}>+</button>
         {book && <button className="btn" aria-pressed={side === 'cited'} onClick={() => show('cited')}>Citações</button>}
@@ -306,19 +353,15 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
       {opened.warning && <p className="error !my-0 !rounded-none">{opened.warning}</p>}
       {trouble && <p className="error !my-0 !rounded-none" role="alert">{trouble}</p>}
       <div className="flex-1 min-h-0 flex landscape:flex-row portrait:flex-col">
-        <Pages doc={doc} book={book} sizes={sizes} zoom={zoom} target={target} touched={touched} start={shelved.place} onPlace={(place) => later({ place })} onZoom={setZoom} onPage={setPage}
+        {!doc ? <Chapters book={book!} zoom={zoom} target={target} touched={touched} start={shelved.place} onPlace={(place) => later({ place })} onZoom={setZoom} onPlaceSeen={(page, from, to) => { setPage(page); setStretch([from, to]); }} onPrinted={setPrinted}
+          onDrawn={(n, ms) => { drawn.current.push({ page: n, ms }); }} onTouch={touchedAt} over={over} />
+        : <Pages doc={doc} book={book} sizes={sizes} zoom={zoom} target={target} touched={touched} start={shelved.place} onPlace={(place) => later({ place })} onZoom={setZoom} onPage={setPage}
           onSize={(n, s) => setSizes((all) => (all[n - 1].width === s.width && all[n - 1].height === s.height ? all : all.with(n - 1, { ...s, label: '' })))}
           onDrawn={(n, ms) => { drawn.current.push({ page: n, ms }); }}
-          onTouch={(content, x, y, scale) => { const t = touch(book!, content, x, y, 18 / scale); setTouched(t); setQueue(null); if (t) setSide('cited'); }}
-          over={(box, gesture, geometry) => book && (
-            <Selection box={box} gesture={gesture} book={book} geometry={geometry} color={color} selected={selected}
-              onAdjust={({ mark: key }, range) => { if (!key) { resize(touched!.citations[0], range); return; } const { kind: _, color: __, comment: ___, tags: ____, ...passage } = newMark(pages, range, 'highlight', color); change(key, { ...states.get(key)!, ...passage }, 'adjust'); }}
-              onMark={(range, kind, c) => { change(newKey(), newMark(pages, range, kind, c), 'add'); setColor(c); setTouched((t) => (t?.mark ? null : t)); }}
-              onCopy={(range) => copy(textOf(pages, range)).then((done) => setNotice(done ? 'Trecho copiado' : 'Não consegui copiar o trecho'))} />
-          )} />
+          onTouch={touchedAt} over={over} />}
         {side && (
           <aside className="landscape:w-[360px] landscape:border-l portrait:h-[38%] portrait:border-t border-line bg-card overflow-y-auto p-4 shrink-0">
-            {side === 'outline' ? book!.outline.map((o, i) => <button key={i} className="row block w-full text-left py-2 text-sm" style={{ paddingLeft: o.level * 12 }} onClick={() => go(o.page_num)}>{o.title}</button>)
+            {side === 'outline' ? book!.outline.map((o, i) => <button key={i} className="row block w-full text-left py-2 text-sm" style={{ paddingLeft: o.level * 12 }} onClick={() => go(o.page_num, o.offset ?? null, true)}>{o.title}</button>)
               : side === 'zotero' ? <Zotero book={shelved.id} />
               : side === 'measures' ? <Measures opened={opened} drawn={drawn.current} />
               : touched ? <Detail book={book!} touched={touched} changes={changes} coding={{ codes, recent: library.recent, hidden: !!library.book?.hidden, onCode: code }}
@@ -326,7 +369,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
                   same={touched.citations.length === 1 ? alike(touched.citations[0]).length : 0} onWish={say} onResize={resize}
                   queue={queue && { ...queue, of: queue.ids.length, onStep: (by) => check(queue.ids, queue.at + by) }}
                   onGo={go} onChoose={(c) => { setTouched(ofCitation(book!, c)); setQueue(null); }} onClose={() => { setTouched(null); setQueue(null); }} />
-              : <List citations={here} doubts={doubts.length} asked={requests.filter((r) => !r.withdrawn).length} lost={lost} onCheck={() => check(doubts.map((c) => c.id), 0)} onChoose={(c) => { setTouched(ofCitation(book!, c)); }} />}
+              : <List title={epub ? 'Neste trecho' : 'Nesta página'} citations={here} doubts={doubts.length} asked={requests.filter((r) => !r.withdrawn).length} lost={lost} onCheck={() => check(doubts.map((c) => c.id), 0)} onChoose={(c) => { setTouched(ofCitation(book!, c)); }} />}
           </aside>
         )}
       </div>
@@ -346,10 +389,10 @@ function Cited({ c }: { c: Said }) {
   );
 }
 
-function List({ citations, doubts, asked, lost, onCheck, onChoose }: { citations: Said[]; doubts: number; asked: number; lost: number; onCheck: () => void; onChoose: (c: Said) => void }) {
+function List({ title, citations, doubts, asked, lost, onCheck, onChoose }: { title: string; citations: Said[]; doubts: number; asked: number; lost: number; onCheck: () => void; onChoose: (c: Said) => void }) {
   return (
     <>
-      <h2 className="title mb-2">Nesta página</h2>
+      <h2 className="title mb-2">{title}</h2>
       {!citations.length && <p className="text-sm text-muted">Nenhuma citação. Toque no número de uma nota ou em um trecho sublinhado.</p>}
       {citations.map((c) => <button key={c.id} className="row block w-full text-left py-2.5 border-b border-line" onClick={() => onChoose(c)}><Cited c={c} /></button>)}
       <div className="mt-4 space-y-3">
@@ -458,11 +501,11 @@ function Measures({ opened, drawn }: { opened: Opened; drawn: { page: number; ms
   const times = drawn.map((d) => d.ms).sort((a, b) => a - b);
   const slowest = drawn.reduce((a, b) => (b.ms > a.ms ? b : a), { page: 0, ms: 0 });
   const text = [
-    `Arquivo: ${mb(opened.shelved.pdfSize)}, ${opened.doc.numPages} páginas${opened.book ? `, ${opened.book.citations.length} citações` : ', sem pacote'}`,
+    `Arquivo: ${mb(opened.shelved.pdfSize)}, ${opened.count} ${opened.doc ? 'páginas' : 'partes'}${opened.book ? `, ${opened.book.citations.length} citações` : ', sem pacote'}`,
     opened.book?.made ? `Pacote feito em ${new Date(opened.book.made).toLocaleString('pt-BR')}, leitura ${opened.book.reading! + 1} do Stacks` : '',
     `Abrir: ${(opened.ms / 1000).toFixed(1)} s`,
-    `Lido do arquivo até agora: ${mb(opened.bytesRead())}`,
-    times.length ? `Desenhar uma página: ${Math.round(times[times.length >> 1])} ms no meio, ${Math.round(slowest.ms)} ms na mais lenta (${slowest.page}); ${times.length} desenhadas` : '',
+    opened.doc ? `Lido do arquivo até agora: ${mb(opened.bytesRead())}` : '',
+    times.length ? `${opened.doc ? 'Desenhar uma página' : 'Medir um trecho do texto'}: ${Math.round(times[times.length >> 1])} ms no meio, ${Math.round(slowest.ms)} ms na mais lenta (${slowest.page}); ${times.length} ${opened.doc ? 'desenhadas' : 'medidos'}` : '',
     `Tela: ${innerWidth} × ${innerHeight}, densidade ${devicePixelRatio}`,
     navigator.userAgent,
   ].filter(Boolean).join('\n');

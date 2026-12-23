@@ -60,16 +60,17 @@ export async function start() {
 }
 
 /** Leaves a book there, as `pack/send.py` does. */
-export async function leave(title: string, file: Uint8Array, made: string, marks: Parameters<typeof pack>[2] = [], more: Parameters<typeof pack>[6] = {}) {
+export const leave = (title: string, file: Uint8Array, made: string, marks: Parameters<typeof pack>[2] = [], more: Parameters<typeof pack>[6] = {}) =>
+  put(title, file, made, pack(12, file.length, marks, title, 'ATTACH22', made, more));
+export async function put(title: string, file: Uint8Array, made: string, package_: Uint8Array, kind = 'pdf') {
   const id = await idOf(new File([file as Uint8Array<ArrayBuffer>], 'x'));
-  const package_ = pack(12, file.length, marks, title, 'ATTACH22', made, more);
   const name = `${title} [${id.slice(0, 6)}]`;
-  files.set(`${name}.pdf`, file);
+  files.set(`${name}.${kind}`, file);
   files.set(`${name}.stacks`, package_);
   const index = files.has('livros.json') ? JSON.parse(new TextDecoder().decode(files.get('livros.json'))) : { format: 1, books: [] };
   index.books = [...index.books.filter((o: { id: string }) => o.id !== id), {
     id, title, authors: 'Nobody', year: 2000, attachment: 'ATTACH22', made, content: made,
-    pdf: { name: `${name}.pdf`, size: file.length }, package: { name: `${name}.stacks`, size: package_.length, sha256: createHash('sha256').update(package_).digest('hex') },
+    pdf: { name: `${name}.${kind}`, size: file.length }, package: { name: `${name}.stacks`, size: package_.length, sha256: createHash('sha256').update(package_).digest('hex') },
   }];
   files.set('livros.json', new TextEncoder().encode(JSON.stringify(index)));
   return name;
