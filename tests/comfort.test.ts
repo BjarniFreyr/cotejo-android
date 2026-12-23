@@ -33,7 +33,7 @@ test('the paper of a PDF changes without drawing it again, and is kept', async (
 });
 
 test('a touch where there is nothing hides the bar and the panel, and brings them back', async () => {
-  await press('Citações'); // closed, so that the pages keep their size
+  await press('Painel'); // closed, so that the pages keep their size
   await wait(400);
   await b.run('void (document.querySelector("[data-scroll]").scrollTop = 500)');
   await wait(400);

@@ -55,7 +55,7 @@ const MAP = { width: 300, height: 200, type: 'image/png', data: PLACES[0] };
 const SIGN = { width: 40, height: 20, type: 'image/svg+xml', data: PLACES[1], inline: true };
 
 /** Highlights made in Zotero: what they say and the address, which may be of another edition of the file. */
-export interface Marked { key: string; text: string; cfi: string; sort: string; color?: string }
+export interface Marked { key: string; text: string; cfi: string; sort: string; color?: string; comment?: string; tags?: string[] }
 
 /** Printed pages begin at every tenth paragraph: 11 to 14 in the first chapter, and 21 and 22 in the second. The last chapter, of the notes, has no addresses.
  * With `pictures`: a map before the third paragraph, a sign inside the fifth, five maps after the notes, and a page more, with only a map.
@@ -94,10 +94,10 @@ export function epubPack(size: number, { marks = [], title = 'An Invented EPUB',
     }
     return { page_num: num, printed_page: i && printed ? `${10 * num + 1}` : '', text, body: [0, text.length], holes: [], markers, format, address: i === 2 ? null : address, highlights: [] as object[] };
   });
-  marks.forEach(({ key, text, cfi, sort, color = '#ffd400' }, i) => {
+  marks.forEach(({ key, text, cfi, sort, color = '#ffd400', comment = '', tags = [] }, i) => {
     const page = pages[Number(/\/6\/(\d+)/.exec(cfi)![1]) / 2 - 1];
     const start = page.text.indexOf(text);
-    page.highlights.push({ id: i + 1, kind: 'highlight', color, comment: '', tags: [], text, start, end: start + text.length, key, embedded: false, label: '', sort, position: JSON.stringify(selector(cfi)) });
+    page.highlights.push({ id: i + 1, kind: 'highlight', color, comment, tags, text, start, end: start + text.length, key, embedded: false, label: '', sort, position: JSON.stringify(selector(cfi)) });
   });
   if (look) {
     const { text } = pages[0];

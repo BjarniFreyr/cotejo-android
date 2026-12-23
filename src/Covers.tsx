@@ -5,8 +5,8 @@ import { COLOURS, Range, boxesOf, markerOf, onPage, passageOf } from './text';
 /** On dark paper a cover gives light instead of taking it, and less of it, so that the letters are still read. */
 const faint = (opacity: number) => ({ opacity: `calc(${opacity} * var(--strength))` });
 
-/** What is over a page, or over the stretch of one whose words `content` has: highlights, citations and notes. */
-export function Covers({ content, book, scale, touched }: { content: Page; book: Book; scale: number; touched: Touched | null }) {
+/** What is over a page, or over the stretch of one whose words `content` has: highlights, citations and notes, and the words `found` by the search. */
+export function Covers({ content, book, scale, touched, found }: { content: Page; book: Book; scale: number; touched: Touched | null; found: Range | null }) {
   const cover = (range: Range | null, style: object, id: string) => {
     const part = onPage(range, content);
     return part ? boxesOf(content, part).map((b, i) => <Cover key={id + i} box={b} scale={scale} style={style} />) : null;
@@ -22,6 +22,7 @@ export function Covers({ content, book, scale, touched }: { content: Page; book:
       {book.citations.map((c) => !c.gone && cover(passageOf(c), chosen.has(c.id) ? { background: COLOURS.passage, ...faint(0.3) } : { borderBottom: `1.5px ${c.confidence === 'low' && !c.review ? 'dashed' : 'solid'} ${COLOURS.passage}99` }, `c${c.id}-`))}
       {content.notes.map((n) => cover(markerOf(n), { background: COLOURS.marker, ...faint(n.id === touched?.note?.id ? 0.7 : 0.25) }, `m${n.id}-`))}
       {touched?.note?.parts.map((p, i) => cover(p, { background: COLOURS.note, ...faint(0.28) }, `n${i}-`))}
+      {found && boxesIn(content, found).map((b, i) => <Cover key={`f${i}`} box={b} scale={scale} style={{ outline: '2px solid var(--choice)', borderRadius: 2 }} />)}
     </>
   );
 }

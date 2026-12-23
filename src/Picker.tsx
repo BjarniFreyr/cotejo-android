@@ -4,9 +4,9 @@ import { Code, above, clean, isCode, keyOf, nameOf, pathOf, search, tagFor } fro
 /** What there is to choose from, and what is done with it. `on` is whether the code goes or comes off. */
 export interface Coding { codes: Code[]; recent: string[]; /** The key of the user does not read the note with the colours and memos. */ hidden: boolean; onCode: (mark: string, tag: string, on: boolean) => void }
 
-const Dot = ({ color }: { color?: string }) => <span className="inline-block w-3 h-3 rounded-full shrink-0 border" style={{ background: color || 'transparent', borderColor: color || 'var(--color-muted)' }} />;
+export const Dot = ({ color }: { color?: string }) => <span className="inline-block w-3 h-3 rounded-full shrink-0 border" style={{ background: color || 'transparent', borderColor: color || 'var(--color-muted)' }} />;
 /** A code by its name, with what it is under in a lighter tone. */
-function Path({ path }: { path: string }) {
+export function Path({ path }: { path: string }) {
   const name = nameOf(path);
   return <span className="min-w-0 break-words">{path !== name && <span className="text-muted">{path.slice(0, -name.length).split('/').join(' › ')}</span>}{name}</span>;
 }

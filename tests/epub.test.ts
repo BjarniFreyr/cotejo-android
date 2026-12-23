@@ -51,7 +51,7 @@ test('titles, printed pages and the way back', async () => {
 test('what is being read stays when the letters change, and when the book is opened again', async () => {
   await read();
   await press('Sumário');
-  await press('Sumário'); // closed: the column is wider
+  await press('Painel'); // closed: the column is wider
   const line = (await b.run<number>('(innerHeight - document.querySelector("header").offsetHeight) / 3 + document.querySelector("header").offsetHeight'));
   /** Which paragraph is a third of the way down the screen, or the next one between two, and where its first line is. */
   const here = async () => {

@@ -6,19 +6,22 @@ import { Enlarged } from './Enlarged';
 import { FONT, Paper, blocksOf, paint } from './paper';
 import { Picture, fill } from './pictures';
 import { Scroller, Spot } from './Scroller';
+import type { Range } from './text';
 
 const GAP = 12; // between a chapter and the next
 const TITLE = 24; // over a title that was gone to
 const LINE = 38; // the widest column, in letters of the size of the font
 
 /** An EPUB: its chapters as text, one under the other. The zoom is of the letters, and the lines always fit the screen. */
-export function Chapters({ file, book, zoom, target, touched, start, onPlace, onZoom, onPlaceSeen, onPrinted, onTouch, onDrawn, over }: {
+export function Chapters({ file, book, zoom, target, touched, found, start, onPlace, onZoom, onPlaceSeen, onPrinted, onTouch, onDrawn, over }: {
   /** The EPUB, which has the pictures. */
   file: Blob;
   book: Book;
   zoom: number;
   target: Target | null;
   touched: Touched | null;
+  /** What the search found and was gone to. */
+  found: Range | null;
   /** Where the reading stopped: the page, from 0, and how far in its text, from 0 to 1, whatever the size of the letters is. */
   start: Spot | null;
   onPlace: (place: Spot) => void;
@@ -89,13 +92,13 @@ export function Chapters({ file, book, zoom, target, touched, start, onPlace, on
       onPlace={({ page: i, part }) => { const [{ page }, at] = [blocks[i], placeAt(i, part * paper.height(i))]; onPrinted(printed(i, at)); onPlace({ page, part: at / (book.contents[page].text.length || 1) }); }}
       onSheet={(i) => { reading.current = i; onPlaceSeen(blocks[i].page + 1, blocks[i].start, blocks[i].end); }}
       onTap={(i, x, y) => onTouch(pageOf(i), x, y, 1)} onBeside={() => onTouch(null, 0, 0, 1)}
-      sheet={(i) => <Stretch key={i} file={file} onPicture={setEnlarged} paper={paper} num={i} content={book.contents[blocks[i].page]} words={paper.words(i)} book={book} width={width} font={FONT * zoom} top={tops[i]} touched={touched} />}
+      sheet={(i) => <Stretch key={i} file={file} onPicture={setEnlarged} paper={paper} num={i} content={book.contents[blocks[i].page]} words={paper.words(i)} book={book} width={width} font={FONT * zoom} top={tops[i]} touched={touched} found={found?.[0][0] === blocks[i].page + 1 ? found : null} />}
       over={(box, gesture, left, sheetAt) => over(box, gesture, { left, tops, view, sheetAt, sheetOf: (place) => paper.sheetOf(place), pageOf, scaleOf: () => 1, most: 0 })} />
     {enlarged && <Enlarged file={file} picture={enlarged} onClose={() => setEnlarged(null)} />}
   </>);
 }
 
-const Stretch = memo(function Stretch({ file, onPicture, paper, num, content, words, book, width, font, top, touched }: { file: Blob; onPicture: (picture: Picture) => void; paper: Paper; num: number; content: Page; words: Page['words']; book: Book; width: number; font: number; top: number; touched: Touched | null }) {
+const Stretch = memo(function Stretch({ file, onPicture, paper, num, content, words, book, width, font, top, touched, found }: { file: Blob; onPicture: (picture: Picture) => void; paper: Paper; num: number; content: Page; words: Page['words']; book: Book; width: number; font: number; top: number; touched: Touched | null; found: Range | null }) {
   const el = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => { // the text of a book does not change while it is open
     const block = paper.blocks[num];
@@ -116,7 +119,7 @@ const Stretch = memo(function Stretch({ file, onPicture, paper, num, content, wo
   return (
     <div data-page={num + 1} data-chapter={content.page_num} className="sheet absolute" style={{ top, left: `max(8px, calc(50% - ${width / 2}px))`, width, height: paper.height(num) + (paper.blocks[num].last ? 0 : 1) }}>{/* one more, or a line of the background is seen between two */}
       <div ref={el} style={{ fontSize: font }} onClick={enlarge} />
-      <Covers content={shown} book={book} scale={1} touched={touched} />
+      <Covers content={shown} book={book} scale={1} touched={touched} found={found} />
     </div>
   );
 });

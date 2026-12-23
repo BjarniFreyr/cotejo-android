@@ -3,6 +3,7 @@ import type { Book, Page, Touched } from './book';
 import { Covers } from './Covers';
 import { Scroller, Spot } from './Scroller';
 import type { Geometry, Gesture } from './Selection';
+import type { Range } from './text';
 import { PDFDocumentProxy, draw, letGo } from './pdf';
 
 const GAP = 12;
@@ -13,13 +14,15 @@ type Size = Book['sizes'][number];
 export type Over = (box: RefObject<HTMLDivElement | null>, gesture: RefObject<Gesture | null>, geometry: Geometry) => ReactNode;
 
 /** The pages of a PDF, one under the other. */
-export function Pages({ doc, book, sizes, zoom, target, touched, start, onPlace, onZoom, onSize, onPage, onTouch, onDrawn, over }: {
+export function Pages({ doc, book, sizes, zoom, target, touched, found, start, onPlace, onZoom, onSize, onPage, onTouch, onDrawn, over }: {
   doc: PDFDocumentProxy;
   book: Book | null;
   sizes: Size[];
   zoom: number;
   target: Target | null;
   touched: Touched | null;
+  /** What the search found and was gone to. */
+  found: Range | null;
   start: Spot | null;
   onPlace: (place: Spot) => void;
   onZoom: (zoom: number) => void;
@@ -47,13 +50,13 @@ export function Pages({ doc, book, sizes, zoom, target, touched, start, onPlace,
   return (
     <Scroller view={view} onView={setView} width={width} tops={tops} total={total} zoom={zoom} target={target} topOf={topOf} start={start} onPlace={onPlace} onZoom={onZoom} onSheet={(i) => onPage(i + 1)}
       onTap={(i, x, y) => onTouch(book?.contents[i] ?? null, x / scaleOf(i), y / scaleOf(i), scaleOf(i))} onBeside={() => onTouch(null, 0, 0, 1)}
-      sheet={(i, onScreen) => <Sheet key={i} doc={doc} num={i + 1} size={sizes[i]} content={book?.contents[i]} book={book} width={width} top={tops[i]} onScreen={onScreen} touched={touched} onSize={onSize} onDrawn={onDrawn} />}
+      sheet={(i, onScreen) => <Sheet key={i} doc={doc} num={i + 1} size={sizes[i]} content={book?.contents[i]} book={book} width={width} top={tops[i]} onScreen={onScreen} touched={touched} found={found?.[0][0] === i + 1 ? found : null} onSize={onSize} onDrawn={onDrawn} />}
       over={(box, gesture, left, sheetAt) => over(box, gesture, { left, tops, view, sheetAt, scaleOf, sheetOf: ([page]) => page - 1, pageOf: (i) => book!.contents[i], most: 1 })} />
   );
 }
 
-function Sheet({ doc, num, size, content, book, width, top, onScreen, touched, onSize, onDrawn }: {
-  doc: PDFDocumentProxy; num: number; size: Size; content?: Page; book: Book | null; width: number; top: number; onScreen: boolean; touched: Touched | null;
+function Sheet({ doc, num, size, content, book, width, top, onScreen, touched, found, onSize, onDrawn }: {
+  doc: PDFDocumentProxy; num: number; size: Size; content?: Page; book: Book | null; width: number; top: number; onScreen: boolean; touched: Touched | null; found: Range | null;
   onSize: (page: number, size: { width: number; height: number }) => void; onDrawn: (page: number, ms: number) => void;
 }) {
   const paper = useRef<HTMLDivElement>(null);
@@ -86,7 +89,7 @@ function Sheet({ doc, num, size, content, book, width, top, onScreen, touched, o
     <div data-page={num} className="sheet absolute shadow-lg" style={{ top, left: `max(8px, calc(50% - ${width / 2}px))`, width, height: size.height * scale }}>
       <div ref={paper} className="drawn w-full h-full" />
       {failed && <p className="absolute inset-0 p-6">Não consegui desenhar esta página: {failed}</p>}
-      {content && <Covers content={content} book={book!} scale={scale} touched={touched} />}
+      {content && <Covers content={content} book={book!} scale={scale} touched={touched} found={found} />}
     </div>
   );
 }

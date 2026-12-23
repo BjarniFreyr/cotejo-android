@@ -52,14 +52,14 @@ export function inZotero(page: number, line: number, first: number, last: number
   };
 }
 
-/** `low` are the pages whose citation is doubtful; `cited`, what Stacks changed in the citation of a page. */
-interface More { low?: number[]; library?: unknown[]; answered?: string[]; cited?: Record<number, object> }
+/** `low` are the pages whose citation is doubtful; `cited`, what Stacks changed in the citation of a page; `marked`, what each highlight has that is not usual. */
+interface More { marked?: Record<number, object>; low?: number[]; library?: unknown[]; answered?: string[]; cited?: Record<number, object> }
 
 /**
  * `marks` are highlights made in Zotero: the page, the line and the words, first and last. With an `attachment` it is a package of `FORMAT` 2,
  * where the first of them has the key `MARK0002`, the second `MARK0003`… The `embedded` ones are inside the PDF, and Zotero never sends them.
  */
-export function pack(pages: number, size: number, marks: [page: number, line: number, first: number, last: number, embedded?: boolean][] = [], title = 'An Invented Book', attachment?: string, made = '2026-01-01T00:00:00Z', { low = [], library, answered, cited = {} }: More = {}): Uint8Array {
+export function pack(pages: number, size: number, marks: [page: number, line: number, first: number, last: number, embedded?: boolean][] = [], title = 'An Invented Book', attachment?: string, made = '2026-01-01T00:00:00Z', { marked = {}, low = [], library, answered, cited = {} }: More = {}): Uint8Array {
   const now = attachment !== undefined;
   const contents = Array.from({ length: pages }, (_, i) => {
     const words: number[][] = [];
@@ -77,7 +77,7 @@ export function pack(pages: number, size: number, marks: [page: number, line: nu
       const on = words.filter((w) => w[3] === baseline(line) - 9).slice(first, last + 1);
       const [start, end] = [on[0][0], on.at(-1)![1]];
       const { annotationPageLabel: label, annotationSortIndex: sort, annotationPosition: position } = inZotero(page, line, first, last);
-      return [{ ...(now ? { key: `MARK000${id + 2}`, embedded, label, sort, position } : {}), id: id + 1, kind: 'highlight', color: '#ffd400', comment: '', tags: [], text: text.slice(start, end), start, end, boxes: [[on[0][2], on[0][3], on.at(-1)![4], on[0][5]]] }];
+      return [{ ...(now ? { key: `MARK000${id + 2}`, embedded, label, sort, position } : {}), id: id + 1, kind: 'highlight', color: '#ffd400', comment: '', tags: [], text: text.slice(start, end), start, end, boxes: [[on[0][2], on[0][3], on.at(-1)![4], on[0][5]]], ...marked[id] }];
     }) };
   });
   const notes = contents.flatMap(({ page_num, text }) => NOTES.map((note, i) => {
