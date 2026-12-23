@@ -1,5 +1,6 @@
 // What the tablet keeps. The names are of this program alone: other apps at the same address share the storage of the browser.
 import type { Codebook } from './codes';
+import type { Koofr } from './koofr';
 import { Change, Saved, There, chosen, nextChange, plan, settled } from './states';
 import { newKey, ofZotero } from './marks';
 
@@ -168,7 +169,7 @@ export const decide = ({ book, key }: Change, what: 'mine' | 'theirs' | 'again' 
 });
 
 /** `reading` is the book that is open, `copied` when the last safety copy was made, and `recent` the keys of the last codes used. */
-interface Settings { reading: string; copied: string; account: Account; codebook: Codebook; recent: string[] }
+interface Settings { reading: string; copied: string; account: Account; codebook: Codebook; recent: string[]; koofr: Koofr }
 export const setting = <K extends keyof Settings>(name: K) => read<Settings[K] | undefined>('settings', (s) => s.get(name));
 export const setSetting = <K extends keyof Settings>(name: K, value: Settings[K] | undefined) => write('settings', (s) => { if (value === undefined) s.delete(name); else s.put(value, name); });
 
@@ -177,20 +178,30 @@ export const setSetting = <K extends keyof Settings>(name: K, value: Settings[K]
 const folder = async () => (await navigator.storage.getDirectory()).getDirectoryHandle(NAME, { create: true });
 export const fileOf = async (id: string, kind: 'pdf' | 'stacks') => (await (await folder()).getFileHandle(`${id}.${kind}`)).getFile();
 
+/** Something to be kept, read a part at a time: a file, or one that is still far. */
+export interface Source { size: number; part: (start: number, end: number) => Promise<ArrayBuffer> }
+export const local = (file: File): Source => ({ size: file.size, part: (start, end) => file.slice(start, end).arrayBuffer() });
+
 /** Copies a file, a part at a time. The one that was there stays until the new one is whole. */
-export async function keepFile(id: string, kind: 'pdf' | 'stacks', file: File, progress: (part: number) => void) {
-  const to = await (await (await folder()).getFileHandle(`${id}.${kind}`, { create: true })).createWritable();
+export async function keepFile(id: string, kind: 'pdf' | 'stacks', from: Source, progress: (part: number) => void) {
+  const files = await folder();
+  const name = `${id}.${kind}`;
+  const handle = await files.getFileHandle(name, { create: true });
+  const to = await handle.createWritable();
   try {
-    for (let at = 0; at < file.size; at += 1 << 23) {
-      progress(at / file.size);
-      await to.write(await file.slice(at, at + (1 << 23)).arrayBuffer());
+    for (let at = 0; at < from.size; at += 1 << 23) {
+      progress(at / from.size);
+      await to.write(await from.part(at, Math.min(at + (1 << 23), from.size)));
     }
     await to.close();
   } catch (e) {
     await to.abort().catch(() => {});
+    if (!(await handle.getFile()).size) await files.removeEntry(name).catch(() => {}); // there was none before
     throw e;
   }
 }
+/** Takes away a file that turned out not to be of the book. */
+export const dropFile = async (id: string, kind: 'pdf' | 'stacks') => (await folder()).removeEntry(`${id}.${kind}`).catch(() => {});
 
 /** The book leaves; what was done in it and is not in Zotero stays, and is there if it comes back. */
 export async function removeBook(id: string) {

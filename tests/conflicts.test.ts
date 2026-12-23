@@ -115,7 +115,7 @@ test('what Zotero refuses is said, with the reason, and a key that only reads se
   zotero.answer = real;
   await press('Desconectar');
   zotero.writes = false;
-  await b.until('the form', () => b.run('!!document.querySelector("input[type=password]")'));
+  await b.until('the form', () => b.run('!!document.querySelector("[aria-label^=Chave]")'));
   await connectTo(false);
   expect(await text()).toContain('Esta chave só lê');
   // The key is no longer good.

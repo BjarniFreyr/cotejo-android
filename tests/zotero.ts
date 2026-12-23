@@ -113,7 +113,7 @@ export const inTheComputer = (key: string, where: Parameters<typeof inZotero>, m
   zotero.edit(key, { itemType: 'annotation', parentItem: ATTACHMENT, annotationType: 'highlight', annotationComment: '', annotationColor: '#ffd400', tags: [], ...inZotero(...where), ...more });
 
 export const connectTo = async (sending = true) => {
-  await b.run('document.querySelector("input[type=password]").focus()');
+  await b.run('document.querySelector("[aria-label^=Chave]").focus()');
   await b.send('Input.insertText', { text: zotero.key });
   await press('Conectar');
   await b.until('the account', async () => (await text()).includes('leitora de teste'));

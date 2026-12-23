@@ -24,12 +24,14 @@ export function wordBox(line: number, index: number, num = 1) {
   return { x0: LEFT + w.index * LETTER, x1: LEFT + (w.index + w[0].length) * LETTER, y0: baseline(line) - 9, y1: baseline(line) + 3 };
 }
 
-export function pdf(pages: number): Uint8Array {
+/** `extra` is how much the file has that no page uses, to make it as large as a real one. */
+export function pdf(pages: number, extra = 0): Uint8Array {
   const objects = ['<</Type/Catalog/Pages 2 0 R>>', `<</Type/Pages/Count ${pages}/Kids[${Array.from({ length: pages }, (_, i) => `${4 + 2 * i} 0 R`).join(' ')}]>>`, '<</Type/Font/Subtype/Type1/BaseFont/Courier>>'];
   for (let num = 1; num <= pages; num++) {
     const text = linesOf(num).map((l, i) => `BT /F 10 Tf ${LEFT} ${PAGE.height - baseline(i)} Td (${l}) Tj ET`).join('\n');
     objects.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${PAGE.width} ${PAGE.height}]/Resources<</Font<</F 3 0 R>>>>/Contents ${5 + 2 * (num - 1)} 0 R>>`, `<</Length ${text.length}>>stream\n${text}\nendstream`);
   }
+  if (extra) objects.push(`<</Length ${extra}>>stream\n${'x'.repeat(extra)}\nendstream`);
   let file = '%PDF-1.4\n';
   const at = objects.map((o, i) => { const start = file.length; file += `${i + 1} 0 obj\n${o}\nendobj\n`; return start; });
   const xref = file.length;

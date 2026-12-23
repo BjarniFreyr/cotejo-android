@@ -9,11 +9,15 @@ package has their keys and how they are in Zotero, and what `highlights._in_pdf`
 
 import gzip
 import json
+import re
 import sqlite3
 from datetime import datetime, timezone
-from typing import Any, Dict
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
 
 import stacks  # noqa: F401, first: it is what lets `app` be found
+from app import db
+from app.services.documents import resolve_document
 from app.services.highlights import place_on
 from app.services.pages import load_pages
 
@@ -81,3 +85,36 @@ def bundle(conn: sqlite3.Connection, work_id: int) -> Dict[str, Any]:
 
 def packed(data: Dict[str, Any]) -> bytes:
     return gzip.compress(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode(), mtime=0)
+
+
+def works(conn: sqlite3.Connection) -> List[sqlite3.Row]:
+    """The works that may go to the tablet."""
+    return conn.execute("SELECT w.id, w.title FROM works w JOIN documents d ON d.work_id = w.id AND d.is_main = 1 WHERE d.format = 'pdf' AND d.status = 'read' ORDER BY w.title").fetchall()
+
+
+def main_file(conn: sqlite3.Connection, work_id: int) -> Optional[Path]:
+    doc = conn.execute("SELECT * FROM documents WHERE work_id = ? AND is_main = 1", (work_id,)).fetchone()
+    return resolve_document(conn, doc) if doc else None
+
+
+def prepare(conn: sqlite3.Connection, work_id: int) -> Tuple[Dict[str, Any], Path]:
+    """A work as the tablet shows it, and its PDF. A ValueError is for the user."""
+    data = bundle(conn, work_id)
+    file = main_file(conn, work_id)
+    if not file:
+        raise ValueError(f"O arquivo de “{data['work']['title']}” não está no caminho indicado.")
+    return data, file
+
+
+def named(data: Dict[str, Any]) -> str:
+    return re.sub(r'[<>:"/\\|?*]+', " ", data["work"]["title"])[:60].strip()
+
+
+def unready() -> str:
+    """Why the database cannot be read, if it cannot."""
+    if not db.DB_PATH.is_file():
+        return f"Não há acervo em {db.DB_PATH}."
+    with db.db_session() as conn:
+        if conn.execute("PRAGMA user_version").fetchone()[0] != len(db.MIGRATIONS):
+            return "O banco é de outra versão do Stacks. Abra o Stacks uma vez, para ele se atualizar, e tente de novo."
+    return ""

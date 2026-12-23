@@ -4,7 +4,7 @@ import { NOTE_TAG, isCode, readNotes } from './codes';
 import { Annotation, bodyOf, thereOf } from './states';
 import { Account, Shelved, allBooks, allChanges, compare, isWaiting, keepThere, kept, refuse, setSetting, setting, settle, trying, updateBook } from './store';
 
-const API = 'https://api.zotero.org'; // the only address the page may reach: see the CSP in index.html
+const API = 'https://api.zotero.org'; // with that of Koofr, the only addresses the page may reach: see the CSP in index.html
 const BATCH = 50; // the most Zotero takes at a time
 const SOON = 3000;
 const AGAIN = 60000;

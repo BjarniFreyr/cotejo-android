@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
 import { openBook } from './book';
 import { completed } from './marks';
+import { Downloads, Wanted } from './Downloads';
+import { Koofr, packageOf, there } from './koofr';
 import { Zotero } from './Zotero';
 import { useSync } from './sync';
-import { Shelved, allBooks, allChanges, complete, idOf, keepFile, kept, putBook, removeBook, restore, safetyCopy, setSetting, setting, updateBook } from './store';
+import { Shelved, allBooks, allChanges, complete, dropFile, fileOf, idOf, keepFile, kept, local, putBook, removeBook, restore, safetyCopy, setSetting, setting, updateBook } from './store';
 
 const mb = (bytes: number) => (bytes < 2 ** 30 ? `${(bytes / 2 ** 20).toFixed(1).replace('.', ',')} MB` : `${(bytes / 2 ** 30).toFixed(1).replace('.', ',')} GB`);
 const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
@@ -17,9 +19,16 @@ const refused = (old: Shelved | undefined, pack: Pack | null) =>
     // Its highlights went to one library, and would seem to be lost in another.
     : old.attachment && old.attachment !== pack.attachment ? `“${pack.title}” está ligado a outro PDF do Zotero, talvez de outra biblioteca. Se quiser mesmo trocar, exclua o livro do tablet antes.` : '';
 
+async function packOf(file: File): Promise<Pack> {
+  const book = await openBook(file);
+  return { file, title: book.work.title, authors: book.work.authors ?? '', year: book.work.year, pages: book.sizes.length, pdfSize: book.file.size, attachment: book.file.attachment, made: book.made };
+}
+const aboutPack = (p: Pack) => ({ title: p.title, authors: p.authors, year: p.year, pages: p.pages, packSize: p.file.size, attachment: p.attachment, made: p.made });
+const fresh = (id: string, title: string, pdfSize: number): Shelved => ({ id, title, authors: '', year: 0, pages: 0, pdfSize, packSize: 0, added: new Date().toISOString(), opened: '', place: null, zoom: 1 });
+
 /** Puts a package in its place, and gives to what was done here before what this one has and the old one did not. */
 async function keepPack(id: string, pack: Pack) {
-  await keepFile(id, 'stacks', pack.file, () => {});
+  await keepFile(id, 'stacks', local(pack.file), () => {});
   if (pack.attachment !== undefined) await complete(id, completed((await openBook(pack.file)).contents, (await kept(id)).changes));
 }
 
@@ -33,10 +42,8 @@ async function add(files: File[], say: (text: string) => void): Promise<string[]
     say(`Lendo “${file.name}”…`);
     try {
       const start = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
-      if (start[0] === 0x1f && start[1] === 0x8b) {
-        const book = await openBook(file);
-        packs.push({ file, title: book.work.title, authors: book.work.authors ?? '', year: book.work.year, pages: book.sizes.length, pdfSize: book.file.size, attachment: book.file.attachment, made: book.made });
-      } else if (new TextDecoder('latin1').decode(start).includes('%PDF-')) pdfs.push(file);
+      if (start[0] === 0x1f && start[1] === 0x8b) packs.push(await packOf(file));
+      else if (new TextDecoder('latin1').decode(start).includes('%PDF-')) pdfs.push(file);
       else if (start[0] === 0x7b) {
         restored += await restore(file);
         problems.push(restored ? `Cópia de segurança: ${many(restored, 'destaque recuperado', 'destaques recuperados')}.` : 'Os destaques desta cópia já estavam aqui.');
@@ -59,10 +66,9 @@ async function add(files: File[], say: (text: string) => void): Promise<string[]
       const why = refused(old, pack);
       if (why) { problems.push(why); continue; }
       const progress = (part: number) => say(`Guardando “${title}”… ${Math.round(part * 100)}%`);
-      if (!old) await keepFile(id, 'pdf', pdf, progress);
+      if (!old) await keepFile(id, 'pdf', local(pdf), progress);
       if (pack) await keepPack(id, pack);
-      const about = pack ? { title, authors: pack.authors, year: pack.year, pages: pack.pages, packSize: pack.file.size, attachment: pack.attachment, made: pack.made } : {};
-      await putBook({ id, title, authors: '', year: 0, pages: 0, pdfSize: pdf.size, packSize: 0, added: new Date().toISOString(), opened: '', place: null, zoom: 1, ...old, ...about });
+      await putBook({ ...fresh(id, title, pdf.size), ...old, ...(pack && aboutPack(pack)) });
     } catch (e) {
       problems.push(`Não consegui guardar “${title}”: ${said(e)}.`);
     }
@@ -74,12 +80,38 @@ async function add(files: File[], say: (text: string) => void): Promise<string[]
     if (why) { problems.push(why); continue; }
     try {
       await keepPack(book.id, pack);
-      await updateBook(book.id, { title: pack.title, authors: pack.authors, year: pack.year, pages: pack.pages, packSize: pack.file.size, attachment: pack.attachment, made: pack.made });
+      await updateBook(book.id, aboutPack(pack));
       problems.push(`Pacote de “${pack.title}” atualizado.`);
     } catch (e) {
       problems.push(`Não consegui guardar o pacote de “${pack.title}”: ${said(e)}.`);
     }
   }
+  return problems;
+}
+
+/** Brings books from Koofr. The package comes first: it is small, and says whether the book may be here. */
+async function download(from: Koofr, wanted: Wanted[], say: (text: string) => void): Promise<string[]> {
+  const problems: string[] = [];
+  const awake = await navigator.wakeLock?.request('screen').catch(() => null); // Android stops what is being downloaded when the screen goes off
+  for (const w of wanted) {
+    try {
+      say(`Baixando “${w.title}”…`);
+      const pack = await packOf(await packageOf(from, w));
+      const old = (await allBooks()).find((b) => b.id === w.id);
+      const why = refused(old, pack);
+      if (why) { problems.push(why); continue; }
+      if (!old) {
+        await keepFile(w.id, 'pdf', there(from, w.pdf), (part) => say(`Baixando “${w.title}”… ${Math.round(part * 100)}%`));
+        if (await idOf(await fileOf(w.id, 'pdf')) !== w.id) throw new Error('o PDF não chegou como saiu do computador. Tente de novo.');
+      }
+      await keepPack(w.id, pack);
+      await putBook({ ...fresh(w.id, pack.title, w.pdf.size), ...(await allBooks()).find((b) => b.id === w.id), ...aboutPack(pack) });
+    } catch (e) {
+      problems.push(`Não consegui baixar “${w.title}”: ${said(e)}`);
+      if (!(await allBooks()).some((b) => b.id === w.id)) for (const kind of ['pdf', 'stacks'] as const) await dropFile(w.id, kind); // nothing is left of half a book
+    }
+  }
+  await awake?.release().catch(() => {});
   return problems;
 }
 
@@ -168,6 +200,7 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
           );
         })}
       </ul>
+      {shelf && <Downloads books={shelf.books} busy={!!busy} mb={mb} onDownload={(from, wanted) => run('Baixando…', async () => { await navigator.storage.persist(); return download(from, wanted, setBusy); })} />}
       {shelf && shelf.books.length > 0 && <div className="card p-3"><Zotero /></div>}
       {shelf && shelf.total > 0 && (
         <section className="card p-3 flex flex-wrap items-center gap-3 text-sm">
