@@ -193,7 +193,7 @@ function Sheet({ doc, num, size, content, book, width, top, onScreen, touched, o
       {content?.highlights.map((h) => h.boxes?.map((b, i) => (
         <Cover key={`h${h.key}-${i}`} box={b} scale={scale} style={h.kind === 'underline' ? { borderBottom: `2px solid ${h.color}` } : { background: h.color, opacity: h.kind === 'highlight' ? 0.4 : 0.2 }} />
       )))}
-      {content && book!.citations.map((c) => cover(passageOf(c), chosen.has(c.id) ? { background: COLOURS.passage, opacity: 0.3 } : { borderBottom: `1.5px ${c.confidence === 'low' && !c.review ? 'dashed' : 'solid'} ${COLOURS.passage}99` }, `c${c.id}-`))}
+      {content && book!.citations.map((c) => !c.gone && cover(passageOf(c), chosen.has(c.id) ? { background: COLOURS.passage, opacity: 0.3 } : { borderBottom: `1.5px ${c.confidence === 'low' && !c.review ? 'dashed' : 'solid'} ${COLOURS.passage}99` }, `c${c.id}-`))}
       {content?.notes.map((n) => cover(markerOf(n), { background: COLOURS.marker, opacity: n.id === touched?.note?.id ? 0.7 : 0.25 }, `m${n.id}-`))}
       {touched?.note?.parts.map((p, i) => cover(p, { background: COLOURS.note, opacity: 0.28 }, `n${i}-`))}
     </div>

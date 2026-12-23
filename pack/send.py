@@ -1,7 +1,7 @@
 """Deixa livros no Koofr, para o tablet baixar: `bun run send` lista as obras, `bun run send 4 7` envia, `bun run send atualizar` envia de novo o que mudou, `bun run send tirar 4` apaga de lá.
 
 What the tablet reads is `livros.json`, which says what there is. It is written last, so that it never names what did not arrive.
-The tablet writes `tablet.json`, which says what it has.
+The tablet writes `tablet.json`, which says what it has, and `pedidos.json`, what the user said there of the citations.
 
 Stacks runs this too, with `--program` first: see `program`.
 """
@@ -20,7 +20,7 @@ from app import db
 import bundle
 import koofr
 
-INDEX, TABLET = "livros.json", "tablet.json"
+INDEX, TABLET, REQUESTS = "livros.json", "tablet.json", "pedidos.json"
 FORMAT = 1  # raise it, and what `koofr.ts` accepts, when the reader could no longer understand the list
 EDGE = 1 << 20
 
@@ -37,8 +37,8 @@ def id_of(file: Path) -> str:
 
 
 def _content(data: Dict[str, Any]) -> str:
-    """What a package has, whenever it was made."""
-    return hashlib.sha256(json.dumps({**data, "made": ""}, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    """What a package has, whenever it was made. A work more in Zotero is no reason to send all the books again."""
+    return hashlib.sha256(json.dumps({**data, "made": "", "library": bool(data["library"])}, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
 class Shelf:
@@ -52,10 +52,15 @@ class Shelf:
         if said["format"] != FORMAT:
             raise koofr.Problem("A lista de livros do Koofr é de outra versão deste programa.")
         # The user may have deleted some of them there.
-        self.tablet: Optional[Dict[str, Any]] = json.loads(k.part(TABLET, 0, there[TABLET])[0]) if there.get(TABLET) else None
-        if self.tablet and self.tablet.get("format") != FORMAT:
-            raise koofr.Problem("O leitor do tablet é de outra versão. Atualize-o, ou este programa.")
+        self.tablet, self.requests = (self._told(name, there) for name in (TABLET, REQUESTS))
         self.books: List[Dict[str, Any]] = [b for b in said["books"] if all(there.get(b[k]["name"]) == b[k]["size"] for k in ("pdf", "package"))]
+
+    def _told(self, name: str, there: Dict[str, int]) -> Optional[Dict[str, Any]]:
+        """What the tablet wrote, if it did."""
+        said = json.loads(self.koofr.part(name, 0, there[name])[0]) if there.get(name) else None
+        if said and said.get("format") != FORMAT:
+            raise koofr.Problem("O leitor do tablet é de outra versão. Atualize-o, ou este programa.")
+        return said
 
     def _save(self) -> None:
         said = json.dumps({"format": FORMAT, "books": self.books}, ensure_ascii=False).encode()
@@ -172,8 +177,8 @@ def _numbers(conn: Any, action: str, args: List[str], here: Dict[str, Any]) -> L
 def program(args: List[str], k: Optional[koofr.Koofr], out: Callable[[Dict[str, Any]], None]) -> None:
     """For Stacks: `look`, `send 4 7`, `update` or `remove 4`, and each thing said is a line of JSON.
 
-    While it works, `{work, title, done, total, part}`. At the end, `{koofr, tablet, sent, failed}`: what is in Koofr, what the tablet
-    said that it has, the works that went and those that did not, with the reason. When nothing could be done, `{error}`; without a
+    While it works, `{work, title, done, total, part}`. At the end, `{koofr, tablet, requests, sent, failed}`: what is in Koofr, what the tablet
+    said that it has, what the user asked there (both None if it never said), the works that went and those that did not, with the reason. When nothing could be done, `{error}`; without a
     password, `{unknown: true}`.
     """
     if not k:
@@ -208,7 +213,7 @@ def program(args: List[str], k: Optional[koofr.Koofr], out: Callable[[Dict[str, 
                 except ValueError as e:
                     failed.append({**about, "what": str(e)})
     books = [{**{k: b[k] for k in ("id", "title", "attachment", "made")}, "size": b["pdf"]["size"], "bytes": b["pdf"]["size"] + b["package"]["size"]} for b in shelf.books]
-    out({"koofr": books, "tablet": shelf.tablet, "sent": sent, "failed": failed})
+    out({"koofr": books, "tablet": shelf.tablet, "requests": shelf.requests, "sent": sent, "failed": failed})
 
 
 def main(args: List[str]) -> int:

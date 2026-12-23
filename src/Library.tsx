@@ -2,16 +2,17 @@ import { useEffect, useState } from 'react';
 import { openBook } from './book';
 import { completed } from './marks';
 import { Downloads, Wanted } from './Downloads';
-import { Koofr, packageOf, there } from './koofr';
+import { Asked } from './Correct';
+import { Koofr, packageOf, sendSoon, there } from './koofr';
 import { Zotero } from './Zotero';
 import { useSync } from './sync';
-import { Shelved, allBooks, allChanges, complete, dropFile, fileOf, idOf, keepFile, kept, local, putBook, removeBook, restore, safetyCopy, setSetting, setting, updateBook } from './store';
+import { Shelved, allBooks, allChanges, allRequests, complete, dropFile, fileOf, forgetAnswered, idOf, keepFile, kept, local, putBook, removeBook, restore, safetyCopy, setSetting, setting, updateBook } from './store';
 
 const mb = (bytes: number) => (bytes < 2 ** 30 ? `${(bytes / 2 ** 20).toFixed(1).replace('.', ',')} MB` : `${(bytes / 2 ** 30).toFixed(1).replace('.', ',')} GB`);
 const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
 export const said = (e: unknown) => (e instanceof DOMException && e.name === 'QuotaExceededError' ? 'não há espaço no tablet' : e instanceof Error ? e.message : String(e));
 
-interface Pack { file: File; title: string; authors: string; year: number; pages: number; pdfSize: number; attachment?: string; made?: string }
+interface Pack { file: File; title: string; authors: string; year: number; pages: number; pdfSize: number; attachment?: string; made?: string; answered?: string[] }
 
 /** Why a package cannot take the place of the one of a book that is here. */
 const refused = (old: Shelved | undefined, pack: Pack | null) =>
@@ -21,7 +22,7 @@ const refused = (old: Shelved | undefined, pack: Pack | null) =>
 
 async function packOf(file: File): Promise<Pack> {
   const book = await openBook(file);
-  return { file, title: book.work.title, authors: book.work.authors ?? '', year: book.work.year, pages: book.sizes.length, pdfSize: book.file.size, attachment: book.file.attachment, made: book.made };
+  return { file, title: book.work.title, authors: book.work.authors ?? '', year: book.work.year, pages: book.sizes.length, pdfSize: book.file.size, attachment: book.file.attachment, made: book.made, answered: book.answered };
 }
 const aboutPack = (p: Pack) => ({ title: p.title, authors: p.authors, year: p.year, pages: p.pages, packSize: p.file.size, attachment: p.attachment, made: p.made });
 const fresh = (id: string, title: string, pdfSize: number): Shelved => ({ id, title, authors: '', year: 0, pages: 0, pdfSize, packSize: 0, added: new Date().toISOString(), opened: '', place: null, zoom: 1 });
@@ -29,6 +30,8 @@ const fresh = (id: string, title: string, pdfSize: number): Shelved => ({ id, ti
 /** Puts a package in its place, and gives to what was done here before what this one has and the old one did not. */
 async function keepPack(id: string, pack: Pack) {
   await keepFile(id, 'stacks', local(pack.file), () => {});
+  await forgetAnswered(id, pack.answered);
+  sendSoon();
   if (pack.attachment !== undefined) await complete(id, completed((await openBook(pack.file)).contents, (await kept(id)).changes));
 }
 
@@ -46,7 +49,8 @@ async function add(files: File[], say: (text: string) => void): Promise<string[]
       else if (new TextDecoder('latin1').decode(start).includes('%PDF-')) pdfs.push(file);
       else if (start[0] === 0x7b) {
         restored += await restore(file);
-        problems.push(restored ? `Cópia de segurança: ${many(restored, 'destaque recuperado', 'destaques recuperados')}.` : 'Os destaques desta cópia já estavam aqui.');
+        sendSoon();
+        problems.push(restored ? `Cópia de segurança: ${many(restored, 'destaque ou correção recuperado', 'destaques e correções recuperados')}.` : 'O que há nesta cópia já estava aqui.');
       } else problems.push(`“${file.name}” não é um PDF nem um pacote do Stacks.`);
     } catch (e) {
       problems.push(`Não consegui ler “${file.name}”: ${said(e)}`);
@@ -115,15 +119,16 @@ async function download(from: Koofr, wanted: Wanted[], say: (text: string) => vo
   return problems;
 }
 
-interface Shelf { books: Shelved[]; marks: Map<string, number>; copied: string; since: number; total: number; used: number; free: number; safe: boolean }
+interface Shelf { books: Shelved[]; marks: Map<string, number>; /** Corrections of citations that Stacks has not answered. */ asked: number; copied: string; since: number; total: number; used: number; free: number; safe: boolean }
 
 async function look(): Promise<Shelf> {
-  const [books, changes, copied, { usage = 0, quota = 0 }, safe] = await Promise.all([allBooks(), allChanges(), setting('copied'), navigator.storage.estimate(), navigator.storage.persisted()]);
+  const [books, changes, requests, copied, { usage = 0, quota = 0 }, safe] = await Promise.all([allBooks(), allChanges(), allRequests(), setting('copied'), navigator.storage.estimate(), navigator.storage.persisted()]);
   const marks = new Map<string, number>();
   for (const c of changes) if (c.now && !c.was) marks.set(c.book, (marks.get(c.book) ?? 0) + 1);
   const last = (b: Shelved) => b.opened || b.added;
   books.sort((a, b) => (last(a) < last(b) ? 1 : -1));
-  return { books, marks, copied: copied ?? '', since: changes.filter((c) => c.at > (copied ?? '')).length, total: changes.length, used: usage, free: quota - usage, safe };
+  const done = [...changes, ...requests];
+  return { books, marks, asked: requests.filter((r) => !r.withdrawn).length, copied: copied ?? '', since: done.filter((c) => c.at > (copied ?? '')).length, total: done.length, used: usage, free: quota - usage, safe };
 }
 
 /** Chrome offers to install by an event, which has no type yet. */
@@ -201,11 +206,12 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
         })}
       </ul>
       {shelf && <Downloads books={shelf.books} busy={!!busy} mb={mb} onDownload={(from, wanted) => run('Baixando…', async () => { await navigator.storage.persist(); return download(from, wanted, setBusy); })} />}
+      {shelf && shelf.asked > 0 && <section className="card p-3" aria-label="Correções"><Asked count={shelf.asked} copy="a cópia de segurança, abaixo," /></section>}
       {shelf && shelf.books.length > 0 && <div className="card p-3"><Zotero /></div>}
       {shelf && shelf.total > 0 && (
         <section className="card p-3 flex flex-wrap items-center gap-3 text-sm">
           <p className="flex-1 min-w-60">
-            <b>Cópia de segurança dos destaques.</b> O que ainda não foi para o Zotero só existe neste tablet. {shelf.copied ? `Última cópia em ${new Date(shelf.copied).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}; ${shelf.since ? `${many(shelf.since, 'mudança', 'mudanças')} desde então` : 'nada mudou desde então'}.` : 'Você ainda não fez nenhuma.'}
+            <b>Cópia de segurança dos destaques e das correções.</b> O que ainda não foi para o Zotero ou para o Stacks só existe neste tablet. {shelf.copied ? `Última cópia em ${new Date(shelf.copied).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}; ${shelf.since ? `${many(shelf.since, 'mudança', 'mudanças')} desde então` : 'nada mudou desde então'}.` : 'Você ainda não fez nenhuma.'}
             <span className="block text-muted">Para recuperar, adicione o arquivo da cópia como se fosse um livro.</span>
           </p>
           <button className="btn" disabled={!!busy} onClick={copy}>Fazer uma cópia</button>

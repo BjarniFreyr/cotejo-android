@@ -1,5 +1,6 @@
 import type { Citation, Note, OutlineEntry, PageContent } from './types';
 import { keyed } from './marks';
+import type { Listed, Said } from './requests';
 import { boxesOf, highlightsAt, markerOf, onPage, whatIsAt, wordAt } from './text';
 
 /** What `FORMAT` 2 has of a highlight and 1 did not: how it is in Zotero. One inside the PDF itself (`embedded`) cannot be changed, as Zotero would undo it. */
@@ -38,16 +39,20 @@ interface Bundle {
   pages: PackedPage[];
   notes: Note[];
   citations: Citation[];
+  /** The works of Stacks and of Zotero, to say which one is cited, and the requests of the tablet that Stacks has dealt with. Not in the first packages of `FORMAT` 2. */
+  library?: Listed[];
+  answered?: string[];
 }
 
-export interface Book extends Omit<Bundle, 'pages'> {
+export interface Book extends Omit<Bundle, 'pages' | 'citations'> {
+  citations: Said[];
   sizes: { width: number; height: number; label: string }[];
   /** One per page, or none for a PDF opened alone. */
   contents: Page[];
 }
 
 /** What was touched: a note or some citations and, if there is one there, a highlight, by its key as it may change. */
-export interface Touched { citations: Citation[]; note: Note | null; mark: string | null }
+export interface Touched { citations: Said[]; note: Note | null; mark: string | null }
 
 export async function openBook(file: Blob): Promise<Book> {
   let data: Bundle;
@@ -88,7 +93,7 @@ export function touch(book: Book, page: Page, x: number, y: number, reach: numbe
   }
   const word = wordAt(page, x, y, 6);
   const mark = (highlightsAt(page, word?.[0] ?? null, [x, y]) as Mark[])[0]?.key ?? null;
-  const what = near ? { note: near } : word && whatIsAt(page, word[0], book.citations);
+  const what = near ? { note: near } : word && whatIsAt(page, word[0], book.citations.filter((c) => !c.gone));
   if (what && 'note' in what && what.note) return { note: what.note, citations: book.citations.filter((c) => c.note_id === what.note!.id), mark };
   if (what && 'citations' in what && what.citations) return { note: null, citations: what.citations, mark };
   return mark === null ? null : { note: null, citations: [], mark };

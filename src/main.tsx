@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import { SOURCE_KINDS, STANCES, pageLabel } from './types';
-import type { Citation } from './types';
 import { beginningOf, citedKey, passageOf } from './text';
 import { Book, Mark, Touched, openBook, touch } from './book';
 import { Codebook, codesOf, isCode, keyOf, withCode, withoutCode } from './codes';
+import { Asked, Correct } from './Correct';
 import { Coding, MarkCodes } from './Picker';
+import { sendSoon, startAsking } from './koofr';
+import { Before, Name, Request, Said, Wish, backTo, doubtful, namesOf, sameCited, wish, wishes, withRequests } from './requests';
 import { Library, said } from './Library';
 import { COLORS, completed, findMark, lostFrom, newKey, newMark, onText, statesOf, textOf, withChanges, withZotero } from './marks';
 import { Pages, Target } from './Pages';
@@ -15,10 +17,10 @@ import { watchVersions } from './pwa';
 import { merge, nextChange } from './states';
 import { nowReading, startSync, syncSoon, watch } from './sync';
 import { Stuck, Zotero, isStuck } from './Zotero';
-import { Change, Saved, Shelved, There, allBooks, allChanges, complete, fileOf, isWaiting, keepMark, kept, setSetting, setting, updateBook } from './store';
+import { Change, Saved, Shelved, There, allBooks, allChanges, changeRequests, complete, fileOf, forgetAnswered, isWaiting, keepMark, kept, setSetting, setting, updateBook } from './store';
 import { PDFDocumentProxy, openPdf } from './pdf';
 
-interface Opened { doc: PDFDocumentProxy; book: Book | null; changes: Change[]; there: There[]; shelved: Shelved; warning: string; bytesRead: () => number; ms: number }
+interface Opened { doc: PDFDocumentProxy; book: Book | null; changes: Change[]; there: There[]; requests: Request[]; shelved: Shelved; warning: string; bytesRead: () => number; ms: number }
 
 const mb = (bytes: number) => `${(bytes / 2 ** 20).toFixed(1).replace('.', ',')} MB`;
 /** The clipboard proper may be refused. */
@@ -41,6 +43,8 @@ async function openShelved(shelved: Shelved): Promise<Opened> {
   const book = pack && await openBook(pack);
   // A safety copy may have brought back changes from before the package had what Zotero needs.
   if (book?.made) await complete(shelved.id, completed(book.contents, (await kept(shelved.id)).changes));
+  // The same with requests that Stacks had answered.
+  const requests = await forgetAnswered(shelved.id, book?.answered);
   const { changes, there } = await kept(shelved.id);
   const { doc, bytesRead } = await openPdf(pdf, (e) => alert(`Não consegui ler o PDF: ${said(e)}. Feche o livro e abra-o de novo.`));
   if (book && book.sizes.length !== doc.numPages) {
@@ -52,7 +56,7 @@ async function openShelved(shelved: Shelved): Promise<Opened> {
     book && book.file.size !== pdf.size && 'O PDF não é igual ao que o Stacks leu. As marcas podem estar fora do lugar.',
     lost > 0 && `Você mudou ${lost === 1 ? 'um destaque que não está' : `${lost} destaques que não estão`} mais neste pacote. O que você fez continua guardado, mas não aparece.`,
   ].filter(Boolean).join(' ');
-  return { doc, book, changes, there, shelved, bytesRead, warning, ms: performance.now() - start };
+  return { doc, book, changes, there, requests, shelved, bytesRead, warning, ms: performance.now() - start };
 }
 
 function App() {
@@ -77,6 +81,7 @@ function App() {
   useEffect(() => {
     watchVersions((apply) => setUpdate(() => apply));
     startSync();
+    startAsking();
     (async () => {
       const id = await setting('reading');
       const book = id && (await allBooks()).find((b) => b.id === id);
@@ -90,6 +95,8 @@ function App() {
 }
 
 const MAX_RECENT = 8;
+/** What was done, to be undone: to a highlight, or to what was wanted of some citations. */
+type Step = { key: string; before: Saved | null; after: Saved | null; what: string } | { of: Before };
 type Side = 'cited' | 'outline' | 'zotero' | 'measures' | null;
 
 function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
@@ -103,13 +110,16 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   }, [opened, there]);
   const pages = useMemo(() => withChanges(base, changes), [base, changes]);
   const states = useMemo(() => statesOf(pages), [pages]);
-  const book = useMemo(() => opened.book && { ...opened.book, contents: pages }, [opened, pages]);
+  const [requests, setRequests] = useState(opened.requests);
+  const names = useMemo(() => namesOf(opened.book?.citations ?? []), [opened]);
+  const { citations, lost } = useMemo(() => withRequests(opened.book?.citations ?? [], names, requests), [opened, names, requests]);
+  const book = useMemo(() => opened.book && { ...opened.book, contents: pages, citations }, [opened, pages, citations]);
   /** The codes of the library, the last ones used, and those that wait to be sent, in any book. */
   const [library, setLibrary] = useState<{ book?: Codebook; recent: string[]; waiting: string[] }>({ recent: [], waiting: [] });
   const tags = useMemo(() => [...new Set([...states.values()].flatMap((s) => s.tags))].filter(isCode).sort().join('\n'), [states]);
   const codes = useMemo(() => codesOf(library.book, [...library.waiting, ...tags.split('\n')]), [library, tags]);
   /** How each highlight was before and after it was changed, since the book was opened. */
-  const [past, setPast] = useState<{ key: string; before: Saved | null; after: Saved | null; what: string }[]>([]);
+  const [past, setPast] = useState<Step[]>([]);
   const [trouble, setTrouble] = useState('');
   const [color, setColor] = useState(COLORS[0][0]);
   const [notice, setNotice] = useState('');
@@ -119,14 +129,18 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   const [target, setTarget] = useState<Target | null>(null);
   const [back, setBack] = useState<number[]>([]);
   const [side, setSide] = useState<Side>(book ? 'cited' : null);
-  const [touched, setTouched] = useState<Touched | null>(null);
+  const [touchedThen, setTouched] = useState<Touched | null>(null);
+  /** The citations are as they are now, and not as they were when they were touched. */
+  const touched = useMemo(() => touchedThen && { ...touchedThen, citations: touchedThen.citations.map((c) => citations.find((o) => o.id === c.id) ?? c) }, [touchedThen, citations]);
+  /** The doubtful citations being checked, one after the other, and which one it is. */
+  const [queue, setQueue] = useState<{ ids: number[]; at: number } | null>(null);
   const drawn = useRef<{ page: number; ms: number }[]>([]);
   const go = (to: number, offset: number | null = null) => {
     if (!(to >= 1 && to <= doc.numPages)) return;
     setBack((b) => [...b.slice(-19), page]);
     setTarget({ page: to, offset });
   };
-  const show = (which: Side) => { setSide(side === which ? null : which); setTouched(null); };
+  const show = (which: Side) => { setSide(side === which ? null : which); setTouched(null); setQueue(null); };
   const here = useMemo(() => (book?.citations ?? []).filter((c) => (c.start_page ? c.start_page <= page && page <= c.end_page : c.page_num === page)), [book, page]);
   const label = sizes[page - 1]?.label;
 
@@ -145,7 +159,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   /** A highlight becomes this, or goes away. Writing a comment is one step for undoing, however many letters it has. */
   const change = (key: string, now: Saved | null, what: string) => {
     const last = past.at(-1);
-    if (what === 'comment' && last?.what === what && last.key === key) setPast([...past.slice(0, -1), { ...last, after: now }]);
+    if (what === 'comment' && last && 'key' in last && last.what === what && last.key === key) setPast([...past.slice(0, -1), { ...last, after: now }]);
     else setPast([...past, { key, before: states.get(key) ?? null, after: now, what }]);
     put(key, now);
   };
@@ -159,10 +173,49 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   };
   /** Takes back what a change did, and only that: what came later from Zotero to the same highlight stays. */
   const undo = () => {
-    const { key, before, after } = past.at(-1)!;
+    const last = past.at(-1)!;
+    if ('of' in last) {
+      ask((old) => backTo(old, about, last.of, newKey)).then((done) => { if (done) setPast(past.slice(0, -1)); });
+      return;
+    }
+    const { key, before, after } = last;
     const now = states.get(key);
     put(key, before && after && now ? merge(after, before, now)[0] : before);
     setPast(past.slice(0, -1));
+  };
+  const about = { book: shelved.id, about: { title: opened.book?.work.title ?? shelved.title, attachment: opened.book?.file.attachment ?? '', size: shelved.pdfSize } };
+  /** What is seen comes from what was kept. */
+  const ask = async (work: (old: Request[]) => Request[]) => {
+    try {
+      setRequests(await changeRequests(shelved.id, work));
+      setTrouble('');
+      sendSoon();
+      return true;
+    } catch (e) {
+      setTrouble(`Não consegui guardar a correção: ${said(e)}. Tente de novo.`);
+      return false;
+    }
+  };
+  /** The other citations of the same work, as the program read it, of which the user has said nothing. */
+  const alike = (c: Said) => { const own = names.get(c.id); return own ? citations.filter((o) => o.id !== c.id && !o.request && names.has(o.id) && sameCited(names.get(o.id)!.cited, own.cited)) : []; };
+  const say = async (c: Said, want: Wish | null, everywhere: boolean) => {
+    const these = [c, ...(everywhere ? alike(c) : [])];
+    const of: Name[] = !want && c.request ? c.request.of : these.flatMap((o) => names.get(o.id) ?? []);
+    const before = wishes(requests, of);
+    if (!(await ask((old) => wish(old, about, of, want, newKey)))) return;
+    setPast((past) => [...past, { of: before }]);
+    if (!want || !queue) return;
+    const next = queue.ids.findIndex((id, i) => i > queue.at && !these.some((o) => o.id === id) && citations.some((o) => o.id === id && doubtful(o)));
+    if (next >= 0) check(queue.ids, next);
+    else { setQueue(null); setTouched(null); setNotice('Fim das duvidosas'); }
+  };
+  const doubts = useMemo(() => citations.filter(doubtful), [citations]);
+  const check = (ids: number[], at: number) => {
+    const c = citations.find((o) => o.id === ids[at])!;
+    if (!queue) setBack((b) => [...b.slice(-19), page]);
+    setQueue({ ids, at });
+    setTouched(ofCitation(book!, c));
+    setTarget({ page: c.start_page || c.page_num, offset: c.start_page ? c.start_pos : null });
   };
   useEffect(() => {
     let gone = false;
@@ -216,7 +269,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
       <header className="flex flex-wrap items-center gap-2 p-2 border-b border-line bg-card [&_.btn]:!py-2 [&_.btn]:!px-3 [&_.btn]:!text-sm">
         <button className="btn" onClick={onClose}>Fechar</button>
         {back.length > 0 && <button className="btn btn-primary" onClick={() => { setTarget({ page: back[back.length - 1], offset: null }); setBack(back.slice(0, -1)); }}>← Voltar</button>}
-        {past.length > 0 && <button className="btn" aria-label="Desfazer a última mudança nos destaques" onClick={undo}>↶ Desfazer</button>}
+        {past.length > 0 && <button className="btn" aria-label="Desfazer a última mudança" onClick={undo}>↶ Desfazer</button>}
         <p className="flex-1 min-w-24 truncate text-sm text-muted" role="status">{notice || (book?.work.title ?? shelved.title)}</p>
         <button className="btn tabular-nums" onClick={() => { const n = Number(prompt(`Ir para a página do PDF (1 a ${doc.numPages})`)); if (n) go(Math.round(n)); }}>{label ? `p. ${label}` : 'PDF'} · {page}/{doc.numPages}</button>
         <button className="btn" aria-label="Diminuir" onClick={() => setZoom((z) => Math.max(0.5, z / 1.2))}>−</button>
@@ -232,7 +285,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
         <Pages doc={doc} book={book} sizes={sizes} zoom={zoom} target={target} touched={touched} start={shelved.place} onPlace={(place) => later({ place })} onZoom={setZoom} onPage={setPage}
           onSize={(n, s) => setSizes((all) => (all[n - 1].width === s.width && all[n - 1].height === s.height ? all : all.with(n - 1, { ...s, label: '' })))}
           onDrawn={(n, ms) => { drawn.current.push({ page: n, ms }); }}
-          onTouch={(content, x, y, scale) => { const t = touch(book!, content, x, y, 18 / scale); setTouched(t); if (t) setSide('cited'); }}
+          onTouch={(content, x, y, scale) => { const t = touch(book!, content, x, y, 18 / scale); setTouched(t); setQueue(null); if (t) setSide('cited'); }}
           over={(box, gesture, geometry) => book && (
             <Selection box={box} gesture={gesture} book={book} geometry={geometry} color={color} selected={touched?.mark ? findMark(pages, touched.mark) : null}
               onAdjust={(key, range) => { const { kind: _, color: __, comment: ___, tags: ____, ...passage } = newMark(pages, range, 'highlight', color); change(key, { ...states.get(key)!, ...passage }, 'adjust'); }}
@@ -246,8 +299,10 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
               : side === 'measures' ? <Measures opened={opened} drawn={drawn.current} />
               : touched ? <Detail book={book!} touched={touched} changes={changes} coding={{ codes, recent: library.recent, hidden: !!library.book?.hidden, onCode: code }}
                   onMark={(key, what) => { change(key, what && { ...states.get(key)!, ...what }, what?.comment === undefined ? 'change' : 'comment'); if (what?.color) setColor(what.color); }}
-                  onGo={go} onChoose={(c) => setTouched(ofCitation(book!, c))} onClose={() => setTouched(null)} />
-              : <List citations={here} onChoose={(c) => { setTouched(ofCitation(book!, c)); }} />}
+                  same={touched.citations.length === 1 ? alike(touched.citations[0]).length : 0} onWish={say}
+                  queue={queue && { ...queue, of: queue.ids.length, onStep: (by) => check(queue.ids, queue.at + by) }}
+                  onGo={go} onChoose={(c) => { setTouched(ofCitation(book!, c)); setQueue(null); }} onClose={() => { setTouched(null); setQueue(null); }} />
+              : <List citations={here} doubts={doubts.length} asked={requests.filter((r) => !r.withdrawn).length} lost={lost} onCheck={() => check(doubts.map((c) => c.id), 0)} onChoose={(c) => { setTouched(ofCitation(book!, c)); }} />}
           </aside>
         )}
       </div>
@@ -255,24 +310,29 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   );
 }
 
-const ofCitation = (book: Book, c: Citation): Touched => ({ citations: [c], note: book.notes.find((n) => n.id === c.note_id) ?? null, mark: null });
+const ofCitation = (book: Book, c: Said): Touched => ({ citations: [c], note: book.notes.find((n) => n.id === c.note_id) ?? null, mark: null });
 
-function Cited({ c }: { c: Citation }) {
+function Cited({ c }: { c: Said }) {
   return (
-    <>
-      <span className="block text-xs text-muted">{[c.cited_kind !== 'work' && SOURCE_KINDS[c.cited_kind]?.label, pageLabel(c), STANCES[c.stance]?.label, !c.review && c.confidence === 'low' && 'duvidosa'].filter(Boolean).join(' · ')}</span>
+    <span className={c.gone ? 'block line-through opacity-60' : 'block'}>
+      <span className="block text-xs text-muted">{[c.cited_kind !== 'work' && SOURCE_KINDS[c.cited_kind]?.label, pageLabel(c), STANCES[c.stance]?.label, !c.review && c.confidence === 'low' && 'duvidosa', c.gone ? 'não é citação' : c.request && 'conferida aqui'].filter(Boolean).join(' · ')}</span>
       <span className="block font-medium break-words">{c.cited_author_name || 'Autor não identificado'}</span>
       <span className="block text-sm text-muted break-words">{c.cited_title || 'Título não identificado'}{c.cited_year ? `, ${c.cited_year}` : ''}</span>
-    </>
+    </span>
   );
 }
 
-function List({ citations, onChoose }: { citations: Citation[]; onChoose: (c: Citation) => void }) {
+function List({ citations, doubts, asked, lost, onCheck, onChoose }: { citations: Said[]; doubts: number; asked: number; lost: number; onCheck: () => void; onChoose: (c: Said) => void }) {
   return (
     <>
       <h2 className="title mb-2">Nesta página</h2>
       {!citations.length && <p className="text-sm text-muted">Nenhuma citação. Toque no número de uma nota ou em um trecho sublinhado.</p>}
       {citations.map((c) => <button key={c.id} className="row block w-full text-left py-2.5 border-b border-line" onClick={() => onChoose(c)}><Cited c={c} /></button>)}
+      <div className="mt-4 space-y-3">
+        {doubts > 0 && <button className="btn !py-2.5 !text-sm" onClick={onCheck}>{doubts === 1 ? 'Conferir a duvidosa deste livro' : `Conferir as ${doubts} duvidosas deste livro`}</button>}
+        <Asked count={asked} copy="a cópia de segurança, que se faz na biblioteca," />
+        {lost > 0 && <p className="text-sm text-muted">{lost === 1 ? 'Uma delas é de uma citação que mudou' : `${lost} delas são de citações que mudaram`} no Stacks. Ele vai perguntar o que fazer.</p>}
+      </div>
     </>
   );
 }
@@ -309,18 +369,29 @@ function MarkForm({ mark, stuck, coding, onChange }: { mark: Mark; stuck: Change
   );
 }
 
-function Detail({ book, touched: { citations, note, mark: markKey }, changes, coding, onMark, onGo, onChoose, onClose }: { book: Book; touched: Touched; changes: Map<string, Change>; coding: Coding; onMark: (key: string, change: MarkChange) => void; onGo: (page: number, offset: number | null) => void; onChoose: (c: Citation) => void; onClose: () => void }) {
+const NONE: never[] = [];
+function Detail({ book, touched: { citations, note, mark: markKey }, changes, coding, same: alike, queue, onWish, onMark, onGo, onChoose, onClose }: { same: number; queue: { at: number; of: number; onStep: (by: number) => void } | null; onWish: (c: Said, want: Wish | null, everywhere: boolean) => void; book: Book; touched: Touched; changes: Map<string, Change>; coding: Coding; onMark: (key: string, change: MarkChange) => void; onGo: (page: number, offset: number | null) => void; onChoose: (c: Said) => void; onClose: () => void }) {
   const mark = markKey === null ? null : findMark(book.contents, markKey);
   const change = markKey === null ? undefined : changes.get(markKey);
   const one = citations.length === 1 ? citations[0] : null;
-  const same = one ? book.citations.filter((c) => c.id !== one.id && citedKey(c) === citedKey(one)) : [];
+  const same = one ? book.citations.filter((c) => c.id !== one.id && !c.gone && citedKey(c) === citedKey(one)) : [];
   const passage = one && passageOf(one);
   return (
     <div className="space-y-4">
-      <button className="btn !py-2 !text-sm" onClick={onClose}>← Citações da página</button>
+      <div className="flex items-center gap-2 [&_.btn]:!py-2 [&_.btn]:!text-sm">
+        <button className="btn" onClick={onClose}>← Citações da página</button>
+        {queue && (
+          <>
+            <span className="flex-1 text-center text-xs text-muted tabular-nums" data-queue>{queue.at + 1} de {queue.of}</span>
+            <button className="btn !px-4" aria-label="Duvidosa anterior" disabled={!queue.at} onClick={() => queue.onStep(-1)}>↑</button>
+            <button className="btn !px-4" aria-label="Próxima duvidosa" disabled={queue.at + 1 === queue.of} onClick={() => queue.onStep(1)}>↓</button>
+          </>
+        )}
+      </div>
       {mark && <MarkForm key={mark.key} mark={mark} stuck={change && isStuck(change) ? change : undefined} coding={coding} onChange={(what) => onMark(mark.key, what)} />}
       {markKey !== null && !mark && <p className="text-sm text-muted">Destaque excluído.</p>}
       {citations.map((c) => <button key={c.id} className="row block w-full text-left" disabled={!!one} onClick={() => onChoose(c)}><Cited c={c} /></button>)}
+      {one && <Correct key={one.id} citation={one} same={alike} citations={book.citations} library={book.library ?? NONE} onWish={(want, everywhere) => onWish(one, want, everywhere)} />}
       {note && (
         <section>
           <p className="text-xs text-muted">Nota {note.number}</p>

@@ -52,11 +52,14 @@ export function inZotero(page: number, line: number, first: number, last: number
   };
 }
 
+/** `low` are the pages whose citation is doubtful; `cited`, what Stacks changed in the citation of a page. */
+interface More { low?: number[]; library?: unknown[]; answered?: string[]; cited?: Record<number, object> }
+
 /**
  * `marks` are highlights made in Zotero: the page, the line and the words, first and last. With an `attachment` it is a package of `FORMAT` 2,
  * where the first of them has the key `MARK0002`, the second `MARK0003`… The `embedded` ones are inside the PDF, and Zotero never sends them.
  */
-export function pack(pages: number, size: number, marks: [page: number, line: number, first: number, last: number, embedded?: boolean][] = [], title = 'An Invented Book', attachment?: string, made = '2026-01-01T00:00:00Z'): Uint8Array {
+export function pack(pages: number, size: number, marks: [page: number, line: number, first: number, last: number, embedded?: boolean][] = [], title = 'An Invented Book', attachment?: string, made = '2026-01-01T00:00:00Z', { low = [], library, answered, cited = {} }: More = {}): Uint8Array {
   const now = attachment !== undefined;
   const contents = Array.from({ length: pages }, (_, i) => {
     const words: number[][] = [];
@@ -84,9 +87,10 @@ export function pack(pages: number, size: number, marks: [page: number, line: nu
   }));
   const citations = contents.map(({ page_num, printed_page, text }) => ({
     id: page_num, cited_work_id: 1, cited_author_name: 'Someone', cited_title: 'A Cited Work', cited_year: 1901, cited_kind: 'work', stance: 'cites', engagement_depth: '', page_num, printed_page, document_id: 1,
-    start_page: page_num, start_pos: text.indexOf('Here a'), end_page: page_num, end_pos: text.indexOf('sentence1') + 8, note_id: page_num * 10, confidence: 'high', review: '', quote_passage: 'Here a sentence', note_text: NOTES[0], explanation: '',
+    start_page: page_num, start_pos: text.indexOf('Here a'), end_page: page_num, end_pos: text.indexOf('sentence1') + 8, note_id: page_num * 10, confidence: low.includes(page_num) ? 'low' : 'high', review: '', quote_passage: 'Here a sentence', note_text: NOTES[0], explanation: '',
+    ...(now ? { cited_zotero_key: '', origins: [{ page: page_num, pos: text.indexOf('sentence1') + 8, note: '1', raw: NOTES[0] }] } : {}), ...cited[page_num],
   }));
-  return gzipSync(new TextEncoder().encode(JSON.stringify({ ...(now ? { format: 2, made, reading: 0 } : { format: 1 }), work: { title, authors: 'Nobody', year: 2000 }, file: { size, attachment }, outline: [], pages: contents, notes, citations })));
+  return gzipSync(new TextEncoder().encode(JSON.stringify({ ...(now ? { format: 2, made, reading: 0 } : { format: 1 }), work: { title, authors: 'Nobody', year: 2000 }, file: { size, attachment }, outline: [], pages: contents, notes, citations, library, answered })));
 }
 
 /** A note with the codebook, as the plugin writes it. */

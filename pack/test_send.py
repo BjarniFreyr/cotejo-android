@@ -15,6 +15,7 @@ from app import db
 
 import koofr
 import send
+from test_bundle import in_zotero
 from test_koofr import Fake
 from tests.test_reader import ReaderCase
 
@@ -27,6 +28,9 @@ class TestSend(ReaderCase):
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
+        change = in_zotero()
+        change.start()
+        self.addCleanup(change.stop)
         self.koofr = koofr.Koofr("eu@exemplo.org", "segredo é", f"http://127.0.0.1:{server.server_port}")
 
     def run_(self, *args):
@@ -49,6 +53,9 @@ class TestSend(ReaderCase):
         self.assertEqual(self.run_("atualizar"), 0)
         self.assertIn("sem mudanças", self.said[0])
         self.assertEqual(Fake.files, before)
+        with in_zotero(("ZOTERO01", ["Eva Luz"], "A terra", 2001)):
+            self.run_("atualizar")
+        self.assertEqual(Fake.files, before, "a work more in Zotero is no reason to send the books again")
 
         with db.db_session() as conn:
             conn.execute("UPDATE works SET title = 'Outro: título' WHERE id = ?", (self.id,))
@@ -89,7 +96,7 @@ class TestSend(ReaderCase):
             return said
 
         [end] = ask("look")
-        self.assertEqual(end, {"koofr": [], "tablet": None, "sent": [], "failed": []})
+        self.assertEqual(end, {"koofr": [], "tablet": None, "requests": None, "sent": [], "failed": []})
         *going, end = ask("send", self.id, corpus.CAIS)
         self.assertEqual([(s["work"], s["done"], s["total"]) for s in going if not s["part"]], [(self.id, 0, 2), (corpus.CAIS, 1, 2)])
         self.assertEqual(going[1]["part"], 1)
@@ -99,7 +106,9 @@ class TestSend(ReaderCase):
         # As `tell` of the reader writes it.
         told = {"format": 1, "at": "2026-03-01T00:00:00Z", "books": [{"id": book["id"], "title": "x", "attachment": "", "size": book["size"], "made": book["made"]}]}
         Fake.files[send.TABLET] = json.dumps(told).encode()
-        self.assertEqual(ask("look")[-1]["tablet"], told)
+        asked = {"format": 1, "at": "2026-03-01T00:00:00Z", "requests": [{"id": "ASKED1"}]}
+        Fake.files[send.REQUESTS] = json.dumps(asked).encode()
+        self.assertEqual([ask("look")[-1][k] for k in ("tablet", "requests")], [told, asked])
         self.assertEqual(ask("update")[-1]["sent"], [])
         self.assertEqual(ask("remove", self.id)[-1]["koofr"], [])
         self.assertEqual(ask("remove", self.id)[-1]["failed"][0]["what"], "Esta obra não está no Koofr.")

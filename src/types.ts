@@ -55,7 +55,11 @@ export interface Citation {
   note_text: string;
   explanation: string;
   resolved: number;
+  /** The extracted references it stands for, which is how Stacks knows it again. Not in the first packages. */
+  origins?: Origin[];
 }
+
+export interface Origin { page: number; pos: number; note: string; raw: string }
 
 /** A page and an offset in its text: every place in a document is one of these. */
 export type Place = [page: number, offset: number];

@@ -1,0 +1,122 @@
+// What the user says of a citation here is a request, which Stacks carries out (`services/tablet_requests.py` there, which reads these shapes).
+// This has no page, database or network. A citation has at most one request that counts.
+import type { Citation, Origin } from './types';
+
+/** Which work is cited. `key` is the one of Zotero, and `work` the number in Stacks: either may be missing. */
+export interface Cited { author: string; title: string; year: number; kind: string; key: string; work: number | null }
+/** A citation as the package had it, as its id changes when Stacks reads the work again. `n` tells apart those that are the same in everything. */
+export interface Name { origins: Origin[]; page: number; printed: string; cited: Cited; review: string; quote: string; n: number }
+
+/** What the user wants of a citation. `cited` comes only with `update`. */
+export interface Wish { what: 'confirm' | 'reject' | 'update'; cited?: Cited }
+export interface Request extends Wish {
+  book: string; id: string; at: string;
+  /** Which PDF it is, also if the book leaves the tablet. */
+  about: { title: string; attachment: string; size: number };
+  /** The citations it is about: many when a cited work is corrected everywhere. */
+  of: Name[];
+  /** It may have reached the computer, so it cannot just vanish: it is `withdrawn`, and Stacks undoes what it did. */
+  sent?: boolean;
+  withdrawn?: boolean;
+}
+
+export const citedOf = (c: Citation): Cited => ({ author: c.cited_author_name, title: c.cited_title, year: c.cited_year, kind: c.cited_kind, key: c.cited_zotero_key ?? '', work: c.cited_work_id });
+export const sameCited = (a: Cited, b: Cited) => a.author === b.author && a.title === b.title && a.year === b.year && a.kind === b.kind;
+
+const plain = ({ origins, cited, review }: Pick<Name, 'origins' | 'cited' | 'review'>) => JSON.stringify([origins.map((o) => [o.page, o.note, o.raw]), cited.author, cited.title, cited.year, cited.kind, review]);
+const keyOf = (n: Name) => `${plain(n)}${n.n}`;
+
+/** The name of each citation of a package, by its id. Those of an old package, which does not say where they came from, have none. */
+export function namesOf(citations: Citation[]): Map<number, Name> {
+  const seen = new Map<string, number>();
+  const names = new Map<number, Name>();
+  for (const c of citations) {
+    if (!c.origins?.length) continue;
+    const name = { origins: c.origins, page: c.page_num, printed: c.printed_page, cited: citedOf(c), review: c.review, quote: c.quote_passage.slice(0, 300), n: 0 };
+    const n = seen.get(plain(name)) ?? 0;
+    seen.set(plain(name), n + 1);
+    names.set(c.id, { ...name, n });
+  }
+  return names;
+}
+
+/** A citation with what the user said of it. One that they say is none stays, `gone`, so that they can change their mind. */
+export interface Said extends Citation { request?: Request; gone?: boolean }
+
+/** The citations with the requests over them, and how many of the requests are about none of these. */
+export function withRequests(citations: Citation[], names: Map<number, Name>, requests: Request[]): { citations: Said[]; lost: number } {
+  const wanted = new Map(requests.filter((r) => !r.withdrawn).flatMap((r) => r.of.map((n) => [keyOf(n), r] as const)));
+  if (!wanted.size) return { citations, lost: 0 };
+  const found = new Set<Request>();
+  const said = citations.map((c): Said => {
+    const name = names.get(c.id);
+    const request = name && wanted.get(keyOf(name));
+    if (!request) return c;
+    found.add(request);
+    if (request.what === 'reject') return { ...c, request, gone: true };
+    if (request.what === 'confirm' || !request.cited) return { ...c, request, review: c.review || 'confirmed' };
+    const { author, title, year, kind, key, work } = request.cited;
+    return { ...c, request, review: 'corrected', cited_author_name: author, cited_title: title, cited_year: year, cited_kind: kind, cited_zotero_key: key, cited_work_id: work };
+  });
+  return { citations: said, lost: new Set(wanted.values()).size - found.size };
+}
+
+export type Before = [Name, Wish | null][];
+const wishOf = (r: Request | undefined): Wish | null => (r ? { what: r.what, ...(r.cited ? { cited: r.cited } : {}) } : null);
+/** What is wanted of some citations now, to put it back when the user undoes. */
+export const wishes = (requests: Request[], of: Name[]): Before => of.map((n) => [n, wishOf(requests.find((r) => !r.withdrawn && r.of.some((o) => keyOf(o) === keyOf(n))))]);
+
+type About = Pick<Request, 'book' | 'about'>;
+/** The requests of a book once this is what the user wants of these citations; null is nothing, as in the package. */
+export function wish(requests: Request[], about: About, of: Name[], want: Wish | null, newId: () => string, at = new Date().toISOString()): Request[] {
+  const these = new Set(of.map(keyOf));
+  const next: Request[] = [];
+  for (const r of requests) {
+    const left = r.of.filter((n) => !these.has(keyOf(n)));
+    if (r.withdrawn || left.length === r.of.length) { next.push(r); continue; }
+    if (r.sent) next.push({ ...r, withdrawn: true, at });
+    if (left.length) { const { sent: _, ...rest } = r; next.push({ ...rest, id: newId(), of: left }); }
+  }
+  if (want) next.push({ ...about, id: newId(), at, ...want, of });
+  return next;
+}
+
+/** Puts back what was wanted before, all that was the same in one request. */
+export function backTo(requests: Request[], about: About, before: Before, newId: () => string): Request[] {
+  const groups = new Map<string, Before>();
+  for (const b of before) groups.set(JSON.stringify(b[1]), [...(groups.get(JSON.stringify(b[1])) ?? []), b]);
+  return [...groups.values()].reduce((all, g) => wish(all, about, g.map(([n]) => n), g[0][1], newId), requests);
+}
+
+/** Who has to look at it: the rule is that of `doubtsOf` of Stacks, without the opinions of its model. */
+export const doubtful = (c: Said) => !c.review && !c.gone && c.confidence === 'low';
+
+// --------------------------------------------------------------------------- choosing the work
+
+/** A work of Stacks or of Zotero, as the package has it. */
+export type Listed = [key: string, author: string, title: string, year: number, work: number];
+export interface Option { cited: Cited; source: 'acervo' | 'obra' | 'zotero' }
+
+const wordsOf = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+const MAX_OPTIONS = 12;
+
+/** The works that may be the one cited, ready to be searched as `suggest_cited` of Stacks does: the words need not all match, as they usually come from a reference that was read badly. */
+export function searcher(citations: Said[], library: Listed[]) {
+  const listed = library.map(([key, author, title, year, work]): Option => ({ source: work ? 'acervo' : 'zotero', cited: { author, title, year, kind: 'work', key, work: work || null } }));
+  const keys = new Set(library.map(([key]) => key).filter(Boolean));
+  const own = new Map<string, Option>();
+  for (const c of citations) {
+    const cited = citedOf(c);
+    if (c.gone || cited.work || keys.has(cited.key) || doubtful(c) || !cited.author || !cited.title) continue;
+    own.set(JSON.stringify(cited), { source: 'obra', cited });
+  }
+  const options = [...listed.filter((o) => o.source === 'acervo'), ...own.values(), ...listed.filter((o) => o.source === 'zotero')]
+    .map((option) => ({ option, words: wordsOf(`${option.cited.author} ${option.cited.title} ${option.cited.year || ''}`) }));
+  return (q: string): Option[] => {
+    const wanted = [...new Set(wordsOf(q).filter((w) => w.length > 2))];
+    if (!wanted.length) return [];
+    const score = (words: string[]) => wanted.reduce((n, w) => n + (words.includes(w) ? w.length : words.some((t) => t.startsWith(w)) ? 0.7 * w.length : 0), 0) - 0.02 * words.join(' ').length;
+    const ranked = options.map(({ option, words }) => ({ option, score: score(words) })).filter((o) => o.score >= 2).sort((a, b) => b.score - a.score);
+    return ranked.slice(0, MAX_OPTIONS).filter((o) => o.score >= ranked[0].score * 0.4).map((o) => o.option);
+  };
+}

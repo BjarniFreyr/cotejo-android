@@ -5,6 +5,9 @@ and the citations. The book itself goes apart.
 
 The tablet makes and changes highlights, which go to Zotero by the internet and from there come here. For that, the
 package has their keys and how they are in Zotero, and what `highlights._in_pdf` needs to say where a passage is.
+
+It also says what is wrong in the citations, by requests that Stacks carries out (`services/tablet_requests.py` there). For that, the package
+has the works that may be the one cited, and the requests that Stacks has already dealt with.
 """
 
 import gzip
@@ -17,15 +20,38 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import stacks  # noqa: F401, first: it is what lets `app` be found
 from app import db
+from app.services import zotero
 from app.services.documents import resolve_document
 from app.services.highlights import place_on
+from app.services.llm_provider import get_settings
 from app.services.pages import load_pages
 
 FORMAT = 2  # raise it when the reader of the tablet could no longer open the file
 CITATION = (
-    "id", "cited_work_id", "cited_author_name", "cited_title", "cited_year", "cited_kind", "stance", "engagement_depth", "page_num", "printed_page",
+    "id", "cited_work_id", "cited_author_name", "cited_title", "cited_year", "cited_kind", "cited_zotero_key", "stance", "engagement_depth", "page_num", "printed_page",
     "document_id", "start_page", "start_pos", "end_page", "end_pos", "note_id", "confidence", "review", "quote_passage", "note_text", "explanation",
 )
+
+
+def library(conn: sqlite3.Connection, work_id: int) -> List[list]:
+    """The works that may be the one cited: those of Stacks, with their number there, and those that are only in Zotero, with 0. The first two authors are enough to find one."""
+    found = [
+        [r["zotero_key"], r["authors"] or "", r["title"], r["year"], r["id"]]
+        for r in conn.execute("SELECT id, zotero_key, title, year, (SELECT group_concat(author_name, '; ') FROM work_authors WHERE work_id = w.id) AS authors FROM works w WHERE id != ? ORDER BY id", (work_id,))
+    ]
+    here = {r[0] for r in conn.execute("SELECT zotero_key FROM works WHERE zotero_key != ''")}
+    try:
+        items = zotero.open_library(get_settings(conn)).items.values()
+    except zotero.ZoteroError:
+        return found  # without Zotero, those of Stacks still help
+    return found + [[i.key, "; ".join(n for n, _ in i.creators[:2]), i.title, i.year, 0] for i in items if i.key not in here]
+
+
+def answered(conn: sqlite3.Connection, work_id: int) -> List[str]:
+    """The requests of the tablet that Stacks has dealt with. The table is made when Stacks opens, and may not be there yet."""
+    if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'tablet_requests'").fetchone():
+        return []
+    return [r[0] for r in conn.execute("SELECT id FROM tablet_requests WHERE work_id = ? AND outcome != '' ORDER BY id", (work_id,))]
 
 
 def bundle(conn: sqlite3.Connection, work_id: int) -> Dict[str, Any]:
@@ -80,6 +106,8 @@ def bundle(conn: sqlite3.Connection, work_id: int) -> Dict[str, Any]:
             {**{k: r[k] for k in CITATION}, "origins": json.loads(r["origins_json"])}
             for r in conn.execute("SELECT * FROM citation_events WHERE citing_work_id = ? AND document_id = ? ORDER BY page_num, id", (work_id, doc["id"]))
         ],
+        "library": library(conn, work_id),
+        "answered": answered(conn, work_id),
     }
 
 

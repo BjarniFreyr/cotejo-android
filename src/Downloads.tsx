@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Koofr, Waiting, account, connect, tell, waiting } from './koofr';
+import { Koofr, Waiting, account, connect, sendRequests, tell, waiting } from './koofr';
 import { said } from './Library';
 import { Shelved, setSetting } from './store';
 
@@ -24,7 +24,7 @@ export function Downloads({ books, busy, mb, onDownload }: { books: Shelved[]; b
     try { await what(); } catch (e) { setProblem(said(e)); }
     setAsking(false);
   };
-  const look = async (from: Koofr) => setThere(await waiting(from));
+  const look = async (from: Koofr) => { sendRequests().catch(() => {}); setThere(await waiting(from)); };
   useEffect(() => { run(async () => { const known = await account(); setWho(known ?? null); if (known) await look(known); }); }, []);
   // Also after a book came or went. Without internet it goes another time, and `look` has already said so.
   useEffect(() => { if (who && there) tell(who, books, false).catch(() => {}); }, [who, there, books]);
@@ -37,7 +37,7 @@ export function Downloads({ books, busy, mb, onDownload }: { books: Shelved[]; b
       <h2 className="title">Livros no Koofr</h2>
       {!who ? (
         <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); run(async () => { const now = await connect(typed.user, typed.password); setTyped({ user: '', password: '' }); setWho(now); await look(now); }); }}>
-          <p>Baixe sem cabo os livros que o computador enviou. O computador fica sabendo quais livros estão aqui. Crie uma senha de aplicativo só para o tablet em <b className="select-text">app.koofr.net/app/admin/preferences/password</b>; não use a senha da sua conta. Ela fica só neste tablet.</p>
+          <p>Baixe sem cabo os livros que o computador enviou. O computador fica sabendo quais livros estão aqui, e recebe as suas correções de citações. Crie uma senha de aplicativo só para o tablet em <b className="select-text">app.koofr.net/app/admin/preferences/password</b>; não use a senha da sua conta. Ela fica só neste tablet.</p>
           <div className="flex flex-wrap gap-2">
             <input className="field !text-base flex-1 min-w-56" type="email" autoComplete="off" aria-label="E-mail do Koofr" placeholder="E-mail do Koofr" value={typed.user} onChange={(e) => setTyped({ ...typed, user: e.target.value })} />
             <input className="field !text-base flex-1 min-w-56" type="password" autoComplete="off" aria-label="Senha de aplicativo do Koofr" placeholder="Senha de aplicativo" value={typed.password} onChange={(e) => setTyped({ ...typed, password: e.target.value })} />
@@ -60,7 +60,7 @@ export function Downloads({ books, busy, mb, onDownload }: { books: Shelved[]; b
           <div className="flex flex-wrap gap-2">
             {found.length > 1 && <button className="btn btn-primary" disabled={busy || asking} onClick={() => onDownload(who, found)}>Baixar tudo · {mb(found.reduce((n, w) => n + size(w), 0))}</button>}
             <button className="btn" disabled={busy || asking} onClick={() => run(async () => { await look(who); await tell(who, books, true); })}>{asking ? 'Procurando…' : 'Procurar de novo'}</button>
-            <button className="btn" disabled={busy || asking} onClick={() => confirm('Sair do Koofr? A senha é apagada deste tablet. Os livros ficam.') && run(async () => { await setSetting('koofr', undefined); setWho(null); setThere(null); })}>Sair do Koofr</button>
+            <button className="btn" disabled={busy || asking} onClick={() => confirm('Sair do Koofr? A senha é apagada deste tablet. Os livros ficam.') && run(async () => { await setSetting('koofr', undefined); await sendRequests(); setWho(null); setThere(null); })}>Sair do Koofr</button>
           </div>
         </>
       )}

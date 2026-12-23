@@ -1,5 +1,7 @@
-// The books that wait in the user's Koofr. The computer leaves them there (`pack/send.py`). All that is written from here is which books the tablet has.
-import { Shelved, setSetting, setting } from './store';
+// The books that wait in the user's Koofr. The computer leaves them there (`pack/send.py`). All that is written from here is which books the tablet has,
+// and what the user said of the citations.
+import { useSyncExternalStore } from 'react';
+import { Shelved, allRequests, leaving, setSetting, setting } from './store';
 
 const API = 'https://app.koofr.net'; // with that of Zotero, the only addresses the page may reach: see the CSP in index.html
 const FOLDER = '/Leitor do Stacks';
@@ -38,6 +40,11 @@ async function ask(who: Pick<Koofr, 'user' | 'password'>, path: string, range?: 
   return body;
 }
 const read = (k: Koofr, name: string, range?: [number, number]) => ask(k, `/content/api/v2.1/mounts/${encodeURIComponent(k.mount)}/files/get?path=${encodeURIComponent(`${FOLDER}/${name}`)}`, range);
+async function put(k: Koofr, name: string, what: object) {
+  const form = new FormData();
+  form.append('file', new Blob([JSON.stringify({ format: 1, at: new Date().toISOString().replace(/\.\d+/, ''), ...what })]), name);
+  await ask(k, `/content/api/v2.1/mounts/${encodeURIComponent(k.mount)}/files/put?path=${encodeURIComponent(FOLDER)}&filename=${name}&overwrite=true&autorename=false`, undefined, form);
+}
 const json = (body: ArrayBuffer) => JSON.parse(new TextDecoder().decode(body));
 
 /** Finds whether Koofr knows the user, and keeps the password if it does. */
@@ -67,9 +74,7 @@ export async function tell(k: Koofr, books: Shelved[], always: boolean) {
   const here = books.map((b) => ({ id: b.id, title: b.title, attachment: b.attachment ?? '', size: b.pdfSize, made: b.packSize ? b.made ?? '' : '' })).sort((a, b) => (a.id < b.id ? -1 : 1));
   const said = `${k.user} ${JSON.stringify(here)}`;
   if (!always && await setting('told') === said) return;
-  const form = new FormData();
-  form.append('file', new Blob([JSON.stringify({ format: 1, at: new Date().toISOString().replace(/\.\d+/, ''), books: here })]), 'tablet.json');
-  await ask(k, `/content/api/v2.1/mounts/${encodeURIComponent(k.mount)}/files/put?path=${encodeURIComponent(FOLDER)}&filename=tablet.json&overwrite=true&autorename=false`, undefined, form);
+  await put(k, 'tablet.json', { books: here });
   await setSetting('told', said);
 }
 
@@ -101,3 +106,49 @@ export async function packageOf(k: Koofr, book: Waiting): Promise<File> {
 }
 
 export const account = () => setting('koofr');
+
+// --------------------------------------------------------------------------- what the user said of the citations
+
+const SOON = 3000;
+const AGAIN = 60000;
+export interface Asking { /** `off` is without Koofr: they go in the safety copy. */ state: 'off' | 'waiting' | 'sent'; trouble: string }
+let asking: Asking = { state: 'off', trouble: '' };
+let timer = 0;
+const watching = new Set<() => void>();
+const say = (state: Asking['state'], trouble = '') => { asking = { state, trouble }; watching.forEach((f) => f()); };
+export const useAsking = () => useSyncExternalStore((f) => { watching.add(f); return () => { watching.delete(f); }; }, () => asking);
+
+/** Leaves there all the requests that Stacks has not answered, in place of the last ones. */
+export async function sendRequests(): Promise<void> {
+  clearTimeout(timer);
+  timer = 0;
+  // Another window of the program may be sending too.
+  await navigator.locks.request('stacks-leitor-koofr', async () => {
+    const k = await account();
+    if (!k) return say('off');
+    const last = await setting('asked');
+    const now = async () => `${k.user} ${JSON.stringify((await allRequests()).map((r) => [r.id, !!r.withdrawn]).sort())}`;
+    const these = await now();
+    if (last === these || (!last && these.endsWith('[]'))) return say('sent');
+    say('waiting');
+    try {
+      await put(k, 'pedidos.json', { requests: await leaving() });
+      await setSetting('asked', these);
+      if (await now() === these) say('sent'); else sendSoon();
+    } catch (e) {
+      say('waiting', e instanceof Error ? e.message : String(e));
+      if (!timer) timer = window.setTimeout(sendRequests, AGAIN);
+    }
+  });
+}
+/** A little after the last one, as many come in a row. */
+export function sendSoon() {
+  clearTimeout(timer);
+  timer = window.setTimeout(sendRequests, SOON);
+  if (asking.state === 'sent') say('waiting');
+}
+export function startAsking() {
+  addEventListener('online', () => { sendRequests().catch(() => {}); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && timer) sendRequests().catch(() => {}); }); // Android may close it when it leaves
+  sendRequests().catch(() => {});
+}

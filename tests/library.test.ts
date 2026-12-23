@@ -76,7 +76,7 @@ test('the highlights survive the book being deleted, and all being lost when the
   await library();
   await b.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: folder });
   await press('Fazer uma cópia');
-  const copy = await b.until('the copy', () => readdirSync(folder).find((f) => f.startsWith('destaques') && f.endsWith('.json')));
+  const copy = await b.until('the copy', () => readdirSync(folder).find((f) => f.startsWith('cópia do leitor') && f.endsWith('.json')));
   await b.until('what it says', async () => (await text()).includes('nada mudou desde então'));
 
   await press('Excluir An Invented Book');
@@ -91,7 +91,7 @@ test('the highlights survive the book being deleted, and all being lost when the
   await go(address());
   await library();
   await add(copy, 'book.pdf', 'book.stacks');
-  expect(await text()).toContain('1 destaque recuperado');
+  expect(await text()).toContain('1 destaque ou correção recuperado');
   await press('An Invented Book');
   await settled();
   expect(await marks(RED)).toBe(1);

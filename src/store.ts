@@ -2,6 +2,7 @@
 import type { Codebook } from './codes';
 import type { Koofr } from './koofr';
 import { Change, Saved, There, chosen, nextChange, plan, settled } from './states';
+import type { Request } from './requests';
 import { newKey, ofZotero } from './marks';
 
 export type { Change, Saved, There };
@@ -37,7 +38,7 @@ export interface Account { key: string; user: string; name: string; writes: bool
 
 let opening: Promise<IDBDatabase> | undefined;
 const database = () => opening ??= new Promise<IDBDatabase>((resolve, reject) => {
-  const request = indexedDB.open(NAME, 2);
+  const request = indexedDB.open(NAME, 3);
   // A new version of the program only adds here: what is there may not have been sent to Zotero yet.
   request.onupgradeneeded = ({ oldVersion }) => {
     if (oldVersion < 1) {
@@ -46,6 +47,7 @@ const database = () => opening ??= new Promise<IDBDatabase>((resolve, reject) =>
       request.result.createObjectStore('settings');
     }
     if (oldVersion < 2) request.result.createObjectStore('zotero', { keyPath: ['book', 'key'] });
+    if (oldVersion < 3) request.result.createObjectStore('requests', { keyPath: ['book', 'id'] });
   };
   request.onsuccess = () => {
     request.result.onversionchange = () => { request.result.close(); opening = undefined; };
@@ -54,7 +56,7 @@ const database = () => opening ??= new Promise<IDBDatabase>((resolve, reject) =>
   request.onerror = () => { opening = undefined; reject(request.error); };
 });
 
-type Store = 'books' | 'changes' | 'settings' | 'zotero';
+type Store = 'books' | 'changes' | 'settings' | 'zotero' | 'requests';
 async function read<T>(store: Store, what: (s: IDBObjectStore) => IDBRequest<T>): Promise<T> {
   const request = what((await database()).transaction(store).objectStore(store));
   return new Promise((resolve, reject) => { request.onsuccess = () => resolve(request.result); request.onerror = () => reject(request.error); });
@@ -168,8 +170,36 @@ export const decide = ({ book, key }: Change, what: 'mine' | 'theirs' | 'again' 
   if (next) changes.put(next);
 });
 
-/** `reading` is the book that is open, `copied` when the last safety copy was made, `recent` the keys of the last codes used, and `told` the last list of books that went to Koofr. */
-interface Settings { reading: string; copied: string; account: Account; codebook: Codebook; recent: string[]; koofr: Koofr; told: string }
+// --------------------------------------------------------------------------- requests to correct citations
+
+export const allRequests = () => read<Request[]>('requests', (s) => s.getAll());
+/** Changes the requests of a book, as they are at that moment: they may be on their way to the computer. Gives them as they were left. */
+export async function changeRequests(book: string, work: (old: Request[]) => Request[]): Promise<Request[]> {
+  const change = (await database()).transaction('requests', 'readwrite', { durability: 'strict' });
+  const end = ended(change);
+  const store = change.objectStore('requests');
+  const old = await got<Request[]>(store.getAll(ofBook(book)));
+  const next = work(old);
+  old.filter((r) => !next.some((n) => n.id === r.id)).forEach((r) => store.delete([book, r.id]));
+  next.filter((n) => !old.includes(n)).forEach((n) => store.put(n));
+  await end;
+  return next;
+}
+/** All of them, about to leave: from now on the computer may have them, even if the answer is lost. */
+export async function leaving(): Promise<Request[]> {
+  const change = (await database()).transaction('requests', 'readwrite', { durability: 'strict' });
+  const end = ended(change);
+  const store = change.objectStore('requests');
+  const all = (await got<Request[]>(store.getAll())).map((r) => ({ ...r, sent: true }));
+  all.forEach((r) => store.put(r));
+  await end;
+  return all;
+}
+/** What Stacks has dealt with is in the package, as it was left there, and is not asked any more. */
+export const forgetAnswered = (book: string, ids: string[] = []) => changeRequests(book, (old) => old.filter((r) => !ids.includes(r.id)));
+
+/** `reading` is the book that is open, `copied` when the last safety copy was made, `recent` the keys of the last codes used, `told` the last list of books that went to Koofr, and `asked` the last requests. */
+interface Settings { reading: string; copied: string; account: Account; codebook: Codebook; recent: string[]; koofr: Koofr; told: string; asked: string }
 export const setting = <K extends keyof Settings>(name: K) => read<Settings[K] | undefined>('settings', (s) => s.get(name));
 export const setSetting = <K extends keyof Settings>(name: K, value: Settings[K] | undefined) => write('settings', (s) => { if (value === undefined) s.delete(name); else s.put(value, name); });
 
@@ -221,24 +251,29 @@ export async function idOf(pdf: File): Promise<string> {
 
 // --------------------------------------------------------------------------- safety copy
 
-interface Copy { program: typeof NAME; format: 1; at: string; books: Pick<Shelved, 'id' | 'title' | 'authors' | 'year' | 'pdfSize'>[]; changes: Change[] }
+interface Copy { program: typeof NAME; format: 1; at: string; books: Pick<Shelved, 'id' | 'title' | 'authors' | 'year' | 'pdfSize'>[]; changes: Change[]; requests?: Request[] }
 
+/** Stacks reads the requests of this same file, for who does not use Koofr. */
 export async function safetyCopy(): Promise<File> {
   const at = new Date().toISOString();
   const books = (await allBooks()).map(({ id, title, authors, year, pdfSize }) => ({ id, title, authors, year, pdfSize }));
-  const copy: Copy = { program: NAME, format: 1, at, books, changes: await allChanges() };
-  return new File([JSON.stringify(copy)], `destaques do leitor ${at.slice(0, 16).replace('T', ' ').replace(':', 'h')}.json`, { type: 'application/json' });
+  const copy: Copy = { program: NAME, format: 1, at, books, changes: await allChanges(), requests: await leaving() };
+  return new File([JSON.stringify(copy)], `cópia do leitor ${at.slice(0, 16).replace('T', ' ').replace(':', 'h')}.json`, { type: 'application/json' });
 }
 
 /** Puts back what a copy has. What is here is kept, unless the copy has something newer. */
 export async function restore(file: File): Promise<number> {
   let copy: Copy;
-  try { copy = JSON.parse(await file.text()); } catch { throw new Error(`“${file.name}” não é uma cópia dos destaques.`); }
-  if (copy?.program !== NAME || !Array.isArray(copy.changes)) throw new Error(`“${file.name}” não é uma cópia dos destaques.`);
+  try { copy = JSON.parse(await file.text()); } catch { throw new Error(`“${file.name}” não é uma cópia do leitor.`); }
+  if (copy?.program !== NAME || !Array.isArray(copy.changes)) throw new Error(`“${file.name}” não é uma cópia do leitor.`);
   if (copy.format !== 1) throw new Error('Esta cópia é de uma versão mais nova do leitor. Atualize-o primeiro.');
   const here = new Map((await allChanges()).map((c) => [`${c.book}/${c.key}`, c.at]));
   const newer = copy.changes.filter((c) => (here.get(`${c.book}/${c.key}`) ?? '') < c.at);
   // Only what was done: how it stood with Zotero then says nothing about now.
   await write('changes', (s) => newer.forEach(({ book, key, was, now, at }) => s.put({ book, key, was, now, at })));
-  return newer.length;
+  // If the user has said anything else of the citations of a book since, that is what counts.
+  const asked = new Set((await allRequests()).map((r) => r.book));
+  const requests = (copy.requests ?? []).filter((r) => !asked.has(r.book));
+  await write('requests', (s) => requests.forEach((r) => s.put(r)));
+  return newer.length + requests.filter((r) => !r.withdrawn).length;
 }
