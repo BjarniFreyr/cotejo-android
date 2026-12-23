@@ -1,11 +1,11 @@
 import { FormEvent, useMemo, useState } from 'react';
 import { useAsking } from './koofr';
-import { Cited, Listed, Option, Said, Wish, citedOf, sameCited, searcher } from './requests';
+import { Cited, Listed, Option, Said, Wish, citedOf, isOpen, sameCited, searcher } from './requests';
 import { SOURCE_KINDS } from './types';
 
 const SOURCES: Record<Option['source'], string> = { acervo: 'no acervo', obra: 'já citada nesta obra', zotero: 'no seu Zotero' };
 const REVIEW = { '': '', confirmed: 'Confirmada no Stacks.', corrected: 'Corrigida no Stacks.', created: 'Criada por você no Stacks.' };
-const DONE = { confirm: 'Você confirmou esta citação', reject: 'Você disse que não é citação', update: 'Você corrigiu a obra citada' };
+const DONE = { confirm: 'Você confirmou esta citação', reject: 'Você disse que não é citação', update: 'Você corrigiu a obra citada', resize: 'Você mudou o trecho' };
 const times = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
 
 /** What to do with a citation: it is right, it is of another work, or it is none. `same` is how many others are of the same work, as the program read it. */
@@ -17,9 +17,9 @@ export function Correct({ citation: c, same, citations, library, onWish }: { cit
   const many = request?.of.length ?? 0;
   return (
     <section className="space-y-2" aria-label="Correção">
-      {request ? <p className="text-sm" role="status">{DONE[request.what]}{many > 1 && `, em ${many} lugares`}. <span className="text-muted">O Stacks ainda vai receber.</span></p> : c.review && <p className="text-xs text-muted">{REVIEW[c.review]}</p>}
+      {request ? <p className="text-sm" role="status">{DONE[request.what]}{many > 1 && `, em ${many} lugares`}. <span className="text-muted">O Stacks ainda vai receber.</span></p> : !c.resized && c.review && <p className="text-xs text-muted">{REVIEW[c.review]}</p>}
       <div className="flex flex-wrap gap-2 [&_.btn]:!py-2.5 [&_.btn]:!text-sm">
-        {!c.review && !c.gone && <button className="btn btn-primary" onClick={() => onWish({ what: 'confirm' }, false)}>Confirmar</button>}
+        {isOpen(c) && <button className="btn btn-primary" onClick={() => onWish({ what: 'confirm' }, false)}>Confirmar</button>}
         {!c.gone && <button className="btn" onClick={() => setEditing(true)}>Corrigir…</button>}
         {!c.gone && <button className="btn btn-danger" onClick={() => onWish({ what: 'reject' }, false)}>Não é citação</button>}
         {request && <button className="btn" onClick={() => onWish(null, many > 1)}>{many > 1 ? `Voltar atrás nas ${many}` : 'Voltar atrás'}</button>}

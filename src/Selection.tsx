@@ -1,7 +1,7 @@
 import { RefObject, useEffect, useRef, useState } from 'react';
-import type { Book, Mark, Page } from './book';
+import type { Book, Page } from './book';
 import { Range, wordAt } from './text';
-import { COLORS, Kind, boxesIn, rangeOfMark } from './marks';
+import { COLORS, Kind, boxesIn } from './marks';
 
 const PRESS = 450; // ms: before Chrome's own long press, at 500
 const HANDLE = 44;
@@ -19,8 +19,8 @@ export interface Gesture {
   from: Found;
   /** The end that a handle does not move (0 or 1), unless they cross: it may be inside a word, and stays there. */
   fixed: { end: 0 | 1; place: Range[0] } | null;
-  /** The highlight whose handle it is, and the passage it would have. */
-  mark: string | null;
+  /** What was touched, if the handle is its, and the passage it would have. */
+  of: Selected | null;
   range: Range | null;
   /** The word it is on. */
   last: Found;
@@ -33,6 +33,9 @@ export interface Gesture {
   timer: number;
 }
 
+/** A passage that was touched and can be changed: of a highlight, by its key, or of a citation. */
+export interface Selected { mark: string | null; range: Range }
+
 export interface Geometry { width: number; left: number; tops: number[]; pageAt: (y: number) => number; view: { width: number; height: number } }
 
 const rangeOf = ({ page, word }: Found): Range => [[page.page_num, word[0]], [page.page_num, word[1]]];
@@ -41,7 +44,7 @@ const between = (a: Found, b: Found): Range => (isBefore(a, b) ? [rangeOf(a)[0],
 const same = (a: Range | null, b: Range) => !!a && a.flat().join() === b.flat().join();
 
 /**
- * Choosing a passage with a finger or a pen, and the bar that says what to do with it. A highlight that was touched has the same
+ * Choosing a passage with a finger or a pen, and the bar that says what to do with it. A highlight or a citation that was touched has the same
  * handles, and no bar: what can be done with it is in the side panel. It is drawn over the pages, inside what scrolls.
  */
 export function Selection({ box, gesture, book, geometry, color, selected, onMark, onAdjust, onCopy }: {
@@ -51,22 +54,21 @@ export function Selection({ box, gesture, book, geometry, color, selected, onMar
   geometry: Geometry;
   /** The last colour used, which underlining takes. */
   color: string;
-  /** The highlight that was touched. */
-  selected: Mark | null;
-  onAdjust: (key: string, range: Range) => void;
+  selected: Selected | null;
+  onAdjust: (of: Selected, range: Range) => void;
   onMark: (range: Range, kind: Kind, color: string) => void;
   onCopy: (range: Range) => void;
 }) {
   const [chosen, setChosen] = useState<Range | null>(null);
-  const [adjusted, setAdjusted] = useState<Range | null>(null); // the highlight, while a handle moves
+  const [adjusted, setAdjusted] = useState<Range | null>(null); // what was touched, while a handle moves
   const [moving, setMoving] = useState(false);
-  const passage = chosen ?? (selected && !selected.embedded ? rangeOfMark(book.contents, selected.key) : null);
+  const passage = chosen ?? selected?.range ?? null;
   const bar = useRef<HTMLDivElement>(null);
 
   const scaleOf = (page: Page) => geometry.width / book.sizes[page.page_num - 1].width;
   const choose = (range: Range, g: Gesture) => {
     g.range = range;
-    (g.mark ? setAdjusted : setChosen)((old) => (same(old, range) ? old : range));
+    (g.of ? setAdjusted : setChosen)((old) => (same(old, range) ? old : range));
   };
 
   /** The word at a point of the screen. Once selecting, `g` keeps it on the line it is on, unless the pointer clearly left it. */
@@ -75,7 +77,7 @@ export function Selection({ box, gesture, book, geometry, color, selected, onMar
     const rect = el.getBoundingClientRect();
     const [x, y] = [clientX - rect.left + el.scrollLeft - geometry.left, clientY - rect.top + el.scrollTop];
     const page = book.contents[geometry.pageAt(y)];
-    if (g && Math.abs(page.page_num - g.from.page.page_num) > 1) { // Zotero takes two pages in a row, and no more
+    if (g && !(g.of && !g.of.mark) && Math.abs(page.page_num - g.from.page.page_num) > 1) { // Zotero takes two pages in a row, and no more; a citation is not in it
       const by = Math.sign(page.page_num - g.from.page.page_num);
       const next = book.contents[g.from.page.page_num - 1 + by];
       const word = next.words.at(by > 0 ? -1 : 0);
@@ -162,15 +164,16 @@ export function Selection({ box, gesture, book, geometry, color, selected, onMar
       }
       drop();
       const { find, chosen, passage, selected, book, geometry, scaleOf } = now.current;
-      const common = { fixed: null, mark: null, range: null, id: e.pointerId, pen, startX: e.clientX, startY: e.clientY, since: e.timeStamp, x: e.clientX, y: e.clientY, timer: 0 };
+      const common = { fixed: null, of: null, range: null, id: e.pointerId, pen, startX: e.clientX, startY: e.clientY, since: e.timeStamp, x: e.clientX, y: e.clientY, timer: 0 };
       const edge = target.closest<HTMLElement>('[data-edge]')?.dataset.edge;
       if (edge && passage) {
-        const wordOf = ([page, offset]: Range[0]): Found | null => {
+        // The passage of a citation may begin or end between words.
+        const wordOf = ([page, offset]: Range[0], last: boolean): Found | null => {
           const content = book.contents[page - 1];
-          const word = content.words.find((w) => w[0] <= offset && offset < w[1]);
+          const word = last ? content.words.findLast((w) => w[0] <= offset) : content.words.find((w) => offset < w[1]);
           return word ? { page: content, word } : null;
         };
-        const ends = [wordOf(passage[0]), wordOf([passage[1][0], passage[1][1] - 1])];
+        const ends = [wordOf(passage[0], false), wordOf([passage[1][0], passage[1][1] - 1], true)];
         const other = edge === 'start' ? 1 : 0;
         const [last, from] = edge === 'start' ? ends : [ends[1], ends[0]];
         if (!last || !from) return;
@@ -179,7 +182,7 @@ export function Selection({ box, gesture, book, geometry, color, selected, onMar
         const [x0, y0, x1, y1] = last.word.slice(2);
         const x = rect.left - el.scrollLeft + geometry.left + (edge === 'start' ? x0 + 1 : x1 - 1) * scale;
         const y = rect.top - el.scrollTop + geometry.tops[last.page.page_num - 1] + ((y0 + y1) / 2) * scale;
-        gesture.current = { ...common, on: false, from, fixed: { end: other, place: passage[other] }, mark: chosen ? null : selected!.key, last, dx: x - e.clientX, dy: y - e.clientY };
+        gesture.current = { ...common, on: false, from, fixed: { end: other, place: passage[other] }, of: chosen ? null : selected, last, dx: x - e.clientX, dy: y - e.clientY };
         begin();
         return;
       }
@@ -210,7 +213,7 @@ export function Selection({ box, gesture, book, geometry, color, selected, onMar
       const g = gesture.current;
       if (g?.id !== e.pointerId) return;
       if (g.on) endedAt = performance.now();
-      if (g.mark && g.range && !same(now.current.passage, g.range)) now.current.onAdjust(g.mark, g.range);
+      if (g.of && g.range && !same(g.of.range, g.range)) now.current.onAdjust(g.of, g.range);
       setAdjusted(null);
       setMoving(false);
       drop();
@@ -259,7 +262,7 @@ export function Selection({ box, gesture, book, geometry, color, selected, onMar
   const shown = adjusted ?? passage;
   const covers = shown ? book.contents.slice(shown[0][0] - 1, shown[1][0]).flatMap((page) => {
     const scale = scaleOf(page);
-    const own = !chosen && !adjusted && page.highlights.find((m) => m.key === selected!.key)?.boxes;
+    const own = !chosen && !adjusted && selected!.mark && page.highlights.find((m) => m.key === selected!.mark)?.boxes;
     return (own || boxesIn(page, shown)).map(([x0, y0, x1, y1]) => ({ left: geometry.left + x0 * scale, top: geometry.tops[page.page_num - 1] + y0 * scale, width: (x1 - x0) * scale, height: (y1 - y0) * scale }));
   }) : [];
   const [head, tail] = [covers[0], covers.at(-1)];
@@ -282,7 +285,7 @@ export function Selection({ box, gesture, book, geometry, color, selected, onMar
     <>
       {covers.map((style, i) => (chosen || adjusted
         ? <div key={i} data-chosen className="absolute pointer-events-none bg-[#1d5fb8] opacity-30" style={style} />
-        : <div key={i} data-selected className="absolute pointer-events-none outline-2 outline-[#1d5fb8] rounded-[1px]" style={style} />))}
+        : selected!.mark && <div key={i} data-selected className="absolute pointer-events-none outline-2 outline-[#1d5fb8] rounded-[1px]" style={style} />))}
       <Handle edge="start" x={head.left - HANDLE} y={head.top + head.height} />
       <Handle edge="end" x={tail.left + tail.width} y={tail.top + tail.height} />
       {chosen && !moving && (

@@ -3,8 +3,9 @@ import { expect, test } from 'bun:test';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pack } from './book';
+import { wait } from './browser';
 import { enter, koofr, start } from './koofr';
-import { add, address, at, b, fine, folder, go, library, press, settled, text } from './setup';
+import { add, address, at, b, chosen, fine, folder, go, handle, library, press, quote, settled, text } from './setup';
 
 type More = Parameters<typeof pack>[6];
 const LIBRARY = [['ZOTERO01', 'Eva Luz; Rui Sá', 'A terra e o mar', 2001, 0], ['', 'Ana Prado', 'O cais', 1990, 7]];
@@ -17,10 +18,10 @@ async function type(id: string, value: string) {
   await b.send('Input.insertText', { text: value });
 }
 /** The same book with a package that has what these tests need. */
-async function open(more: More, made?: string) {
+async function open(more: More, made?: string, marks: Parameters<typeof pack>[2] = []) {
   await press('Fechar');
   await library();
-  writeFileSync(join(folder, 'cited.stacks'), pack(12, readFileSync(join(folder, 'book.pdf')).length, [], undefined, 'ATTACH22', made, { library: LIBRARY, ...more }));
+  writeFileSync(join(folder, 'cited.stacks'), pack(12, readFileSync(join(folder, 'book.pdf')).length, marks, undefined, 'ATTACH22', made, { library: LIBRARY, ...more }));
   await add('cited.stacks');
   await reopen();
 }
@@ -91,6 +92,70 @@ test('the work cited is chosen from those of the computer, in one place or in al
   await has('Um livro raro, 1901');
   await press('Voltar atrás');
   await has('A Cited Work, 1901');
+  fine();
+});
+
+/** Takes a handle to the end of a word, or to its beginning. */
+async function pull(edge: 'start' | 'end', line: number, index: number, num = 1) {
+  const from = await handle(edge);
+  const now = edge === 'end' ? await at(4, 2, num, 0.95) : await at(4, 0, num, 0.05);
+  const to = await at(line, index, num, edge === 'end' ? 0.95 : 0.05);
+  await b.drag(from, [{ x: from.x + to.x - now.x, y: from.y + to.y - now.y }]);
+}
+
+test('the passage of a citation has handles, and changes apart from the work', async () => {
+  await start();
+  await open({ low: [1] });
+  await press('Conferir a duvidosa');
+  await has('duvidosa');
+  await settled();
+  expect(await quote()).toBe('Here a sentence');
+  await b.shot('passage-handles');
+  await pull('end', 5, 2);
+  expect(await quote()).toBe('Here a sentence has the number of its note. Line 5 is');
+  expect(await chosen()).toBe(0);
+  await has('Você mudou este trecho.');
+  await b.shot('passage-moved');
+  // It is still there to be checked, and what is said of the work leaves the passage alone.
+  await press('Confirmar');
+  await b.until('the end', async () => (await text()).includes('Fim das duvidosas'));
+  await b.tap(await at(5, 1));
+  await has('Você confirmou esta citação');
+  expect(await quote()).toContain('Line 5 is');
+  await pull('start', 3, 6);
+  expect(await quote()).toBe('split between lines. Here a sentence has the number of its note. Line 5 is');
+  await press('Desfazer a última');
+  await b.until('the passage before', async () => (await quote()).startsWith('Here a sentence has'));
+  await press('Desfazer a última');
+  await b.until('only the passage', async () => !(await panel()).includes('Você confirmou'));
+  expect(await quote()).toContain('Line 5 is');
+  await press('Fechar');
+  await library();
+  await enter();
+  await b.until('the request', () => koofr.requests.all.length === 1);
+  expect(koofr.requests.all[0]).toMatchObject({ what: 'resize', of: [{ page: 1, quote: 'Here a sentence' }], passage: { was: 'Here a sentence', text: 'Here a sentence has the number of its note. Line 5 is', start: [1, expect.any(Number)], printed: '11' } });
+  await reopen();
+  await b.tap(await at(5, 1));
+  await press('Voltar ao trecho de antes');
+  await b.until('the first passage', async () => (await quote()) === 'Here a sentence');
+  await b.until('what was taken back', () => koofr.requests.all.length === 1 && !!koofr.requests.all[0].withdrawn, 20000);
+  fine();
+});
+
+test('a highlight over a citation keeps the handles, until the passage is asked for', async () => {
+  await open({}, undefined, [[1, 4, 0, 1]]);
+  await b.tap(await at(4, 1));
+  await has('Seu destaque');
+  await has('A Cited Work');
+  await press('Ajustar o trecho');
+  await b.until('the citation alone', async () => !(await panel()).includes('Seu destaque'));
+  await wait(400);
+  await pull('end', 4, 4);
+  expect(await quote()).toBe('Here a sentence has the');
+  // What is no citation has nothing to adjust.
+  await press('Não é citação');
+  await has('Você disse que não é citação');
+  expect(await b.run<number>('document.querySelectorAll("[data-edge]").length')).toBe(0);
   fine();
 });
 

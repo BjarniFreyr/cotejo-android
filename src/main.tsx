@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import { SOURCE_KINDS, STANCES, pageLabel } from './types';
-import { beginningOf, citedKey, passageOf } from './text';
+import { Range, beginningOf, citedKey, passageOf } from './text';
 import { Book, Mark, Touched, openBook, touch } from './book';
 import { Codebook, codesOf, isCode, keyOf, withCode, withoutCode } from './codes';
 import { Asked, Correct } from './Correct';
@@ -10,9 +10,9 @@ import { Coding, MarkCodes } from './Picker';
 import { sendSoon, startAsking } from './koofr';
 import { Before, Name, Request, Said, Wish, backTo, doubtful, namesOf, sameCited, wish, wishes, withRequests } from './requests';
 import { Library, said } from './Library';
-import { COLORS, completed, findMark, lostFrom, newKey, newMark, onText, statesOf, textOf, withChanges, withZotero } from './marks';
+import { COLORS, completed, findMark, lostFrom, newKey, newMark, onText, rangeOfMark, statesOf, textOf, withChanges, withZotero } from './marks';
 import { Pages, Target } from './Pages';
-import { Selection } from './Selection';
+import { Selected, Selection } from './Selection';
 import { watchVersions } from './pwa';
 import { merge, nextChange } from './states';
 import { nowReading, startSync, syncSoon, watch } from './sync';
@@ -95,6 +95,7 @@ function App() {
 }
 
 const MAX_RECENT = 8;
+const MAX_PASSAGE = 6000; // characters: that of a citation in Stacks
 /** What was done, to be undone: to a highlight, or to what was wanted of some citations. */
 type Step = { key: string; before: Saved | null; after: Saved | null; what: string } | { of: Before };
 type Side = 'cited' | 'outline' | 'zotero' | 'measures' | null;
@@ -209,6 +210,29 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
     if (next >= 0) check(queue.ids, next);
     else { setQueue(null); setTouched(null); setNotice('Fim das duvidosas'); }
   };
+  /** Puts the passage of a citation somewhere else; null is where it was in the package. It says nothing of the work, so the queue stays where it is. */
+  const resize = async (c: Said, range: Range | null) => {
+    const own = names.get(c.id);
+    const as = opened.book!.citations.find((o) => o.id === c.id)!;
+    if (!own) return;
+    if (range?.flat().join() === passageOf(as)?.flat().join()) range = null;
+    const text = range && textOf(pages, range);
+    if (text !== null && (!text || text.length > MAX_PASSAGE)) { setNotice(text ? 'O trecho é grande demais' : 'O trecho está vazio'); return; }
+    const want: Wish | null = range && { what: 'resize', passage: { start: range[0], end: range[1], text: text!, was: as.quote_passage, printed: sizes[range[1][0] - 1].label } };
+    const before = wishes(requests, [own], 'passage');
+    if (await ask((old) => wish(old, about, [own], want, newKey, 'passage'))) setPast((past) => [...past, { of: before }]);
+  };
+  /** What has handles: the highlight that was touched or, without one, the only citation. */
+  const selected = useMemo((): Selected | null => {
+    if (!touched) return null;
+    if (touched.mark) {
+      const range = findMark(pages, touched.mark)?.embedded ? null : rangeOfMark(pages, touched.mark);
+      return range && { mark: touched.mark, range };
+    }
+    const [c, other] = touched.citations;
+    const range = c && !other && !c.gone && names.has(c.id) ? passageOf(c) : null;
+    return range && { mark: null, range };
+  }, [touched, pages, names]);
   const doubts = useMemo(() => citations.filter(doubtful), [citations]);
   const check = (ids: number[], at: number) => {
     const c = citations.find((o) => o.id === ids[at])!;
@@ -287,8 +311,8 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
           onDrawn={(n, ms) => { drawn.current.push({ page: n, ms }); }}
           onTouch={(content, x, y, scale) => { const t = touch(book!, content, x, y, 18 / scale); setTouched(t); setQueue(null); if (t) setSide('cited'); }}
           over={(box, gesture, geometry) => book && (
-            <Selection box={box} gesture={gesture} book={book} geometry={geometry} color={color} selected={touched?.mark ? findMark(pages, touched.mark) : null}
-              onAdjust={(key, range) => { const { kind: _, color: __, comment: ___, tags: ____, ...passage } = newMark(pages, range, 'highlight', color); change(key, { ...states.get(key)!, ...passage }, 'adjust'); }}
+            <Selection box={box} gesture={gesture} book={book} geometry={geometry} color={color} selected={selected}
+              onAdjust={({ mark: key }, range) => { if (!key) { resize(touched!.citations[0], range); return; } const { kind: _, color: __, comment: ___, tags: ____, ...passage } = newMark(pages, range, 'highlight', color); change(key, { ...states.get(key)!, ...passage }, 'adjust'); }}
               onMark={(range, kind, c) => { change(newKey(), newMark(pages, range, kind, c), 'add'); setColor(c); setTouched((t) => (t?.mark ? null : t)); }}
               onCopy={(range) => copy(textOf(pages, range)).then((done) => setNotice(done ? 'Trecho copiado' : 'Não consegui copiar o trecho'))} />
           )} />
@@ -299,7 +323,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
               : side === 'measures' ? <Measures opened={opened} drawn={drawn.current} />
               : touched ? <Detail book={book!} touched={touched} changes={changes} coding={{ codes, recent: library.recent, hidden: !!library.book?.hidden, onCode: code }}
                   onMark={(key, what) => { change(key, what && { ...states.get(key)!, ...what }, what?.comment === undefined ? 'change' : 'comment'); if (what?.color) setColor(what.color); }}
-                  same={touched.citations.length === 1 ? alike(touched.citations[0]).length : 0} onWish={say}
+                  same={touched.citations.length === 1 ? alike(touched.citations[0]).length : 0} onWish={say} onResize={resize}
                   queue={queue && { ...queue, of: queue.ids.length, onStep: (by) => check(queue.ids, queue.at + by) }}
                   onGo={go} onChoose={(c) => { setTouched(ofCitation(book!, c)); setQueue(null); }} onClose={() => { setTouched(null); setQueue(null); }} />
               : <List citations={here} doubts={doubts.length} asked={requests.filter((r) => !r.withdrawn).length} lost={lost} onCheck={() => check(doubts.map((c) => c.id), 0)} onChoose={(c) => { setTouched(ofCitation(book!, c)); }} />}
@@ -315,7 +339,7 @@ const ofCitation = (book: Book, c: Said): Touched => ({ citations: [c], note: bo
 function Cited({ c }: { c: Said }) {
   return (
     <span className={c.gone ? 'block line-through opacity-60' : 'block'}>
-      <span className="block text-xs text-muted">{[c.cited_kind !== 'work' && SOURCE_KINDS[c.cited_kind]?.label, pageLabel(c), STANCES[c.stance]?.label, !c.review && c.confidence === 'low' && 'duvidosa', c.gone ? 'não é citação' : c.request && 'conferida aqui'].filter(Boolean).join(' · ')}</span>
+      <span className="block text-xs text-muted">{[c.cited_kind !== 'work' && SOURCE_KINDS[c.cited_kind]?.label, pageLabel(c), STANCES[c.stance]?.label, !c.review && c.confidence === 'low' && 'duvidosa', c.gone ? 'não é citação' : (c.request || c.resized) && 'conferida aqui'].filter(Boolean).join(' · ')}</span>
       <span className="block font-medium break-words">{c.cited_author_name || 'Autor não identificado'}</span>
       <span className="block text-sm text-muted break-words">{c.cited_title || 'Título não identificado'}{c.cited_year ? `, ${c.cited_year}` : ''}</span>
     </span>
@@ -370,7 +394,7 @@ function MarkForm({ mark, stuck, coding, onChange }: { mark: Mark; stuck: Change
 }
 
 const NONE: never[] = [];
-function Detail({ book, touched: { citations, note, mark: markKey }, changes, coding, same: alike, queue, onWish, onMark, onGo, onChoose, onClose }: { same: number; queue: { at: number; of: number; onStep: (by: number) => void } | null; onWish: (c: Said, want: Wish | null, everywhere: boolean) => void; book: Book; touched: Touched; changes: Map<string, Change>; coding: Coding; onMark: (key: string, change: MarkChange) => void; onGo: (page: number, offset: number | null) => void; onChoose: (c: Said) => void; onClose: () => void }) {
+function Detail({ book, touched: { citations, note, mark: markKey }, changes, coding, same: alike, queue, onWish, onResize, onMark, onGo, onChoose, onClose }: { same: number; queue: { at: number; of: number; onStep: (by: number) => void } | null; onWish: (c: Said, want: Wish | null, everywhere: boolean) => void; onResize: (c: Said, range: null) => void; book: Book; touched: Touched; changes: Map<string, Change>; coding: Coding; onMark: (key: string, change: MarkChange) => void; onGo: (page: number, offset: number | null) => void; onChoose: (c: Said) => void; onClose: () => void }) {
   const mark = markKey === null ? null : findMark(book.contents, markKey);
   const change = markKey === null ? undefined : changes.get(markKey);
   const one = citations.length === 1 ? citations[0] : null;
@@ -407,7 +431,13 @@ function Detail({ book, touched: { citations, note, mark: markKey }, changes, co
         <section>
           <p className="text-xs text-muted">Trecho</p>
           <p className="quote">{one.quote_passage}</p>
-          {passage && <button className="btn !py-2 !text-sm mt-2" onClick={() => onGo(...passage[0])}>Ver o trecho</button>}
+          {one.resized && <p className="text-sm mt-1" role="status">Você mudou este trecho. <span className="text-muted">O Stacks ainda vai receber.</span></p>}
+          {passage && !one.gone && !!one.origins?.length && !mark && <p className="text-xs text-muted mt-1">Arraste as alças, na página, para mudar onde ele começa e termina.</p>}
+          <div className="flex flex-wrap gap-2 mt-2 [&_.btn]:!py-2 [&_.btn]:!text-sm">
+            {passage && <button className="btn" onClick={() => onGo(...passage[0])}>Ver o trecho</button>}
+            {passage && !one.gone && !!one.origins?.length && mark && <button className="btn" onClick={() => { onChoose(one); onGo(...passage[0]); }}>Ajustar o trecho</button>}
+            {one.resized && <button className="btn" onClick={() => onResize(one, null)}>Voltar ao trecho de antes</button>}
+          </div>
         </section>
       )}
       {same.length > 0 && (

@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { Listed, Name, Request, Wish, backTo, doubtful, namesOf, searcher, wish, wishes, withRequests } from '../src/requests';
+import { Listed, Name, Request, Wish, backTo, doubtful, isOpen, namesOf, searcher, wish, wishes, withRequests } from '../src/requests';
 import type { Citation } from '../src/types';
 
 let last = 0;
@@ -37,6 +37,21 @@ test('what may have reached the computer is withdrawn, and does not vanish', () 
   expect(over(r).citations.map((c) => c.request?.what)).toEqual(['confirm', 'update', undefined, undefined]);
   // What was withdrawn is not withdrawn again.
   expect(wish(r, about, name(1, 2), null, id)).toEqual([r[0]]);
+});
+
+test('what is said of the passage and what is said of the work leave each other alone', () => {
+  const moved: Wish = { what: 'resize', passage: { start: [1, 0], end: [2, 9], text: 'Outro trecho', was: 'Um trecho', printed: '12' } };
+  const both = wish(wish([], about, name(1), moved, id), about, name(1, 2), OTHER, id);
+  expect(over(both).citations[0]).toMatchObject({ cited_title: 'A terra', quote_passage: 'Outro trecho', start_page: 1, end_page: 2, printed_page: '12', review: 'corrected' });
+  expect(over(wish(both, about, name(1, 2), null, id)).citations[0]).toMatchObject({ cited_title: 'O mar', quote_passage: 'Outro trecho' });
+  expect(over(wish(both, about, name(1), null, id, 'passage')).citations[0]).toMatchObject({ cited_title: 'A terra', quote_passage: 'Um trecho' });
+  // A passage alone leaves the work to be confirmed.
+  const [c] = over(wish([], about, name(1), moved, id)).citations;
+  expect([isOpen(c), doubtful(c), isOpen(over(both).citations[0])]).toEqual([true, false, false]);
+  // The next package has the passage, and the citation reviewed for it: what was said of the work is still of it.
+  expect(over(wish([], about, name(1), { what: 'reject' }, id), [make(1, { review: 'corrected', quote_passage: 'Outro trecho' })])).toMatchObject({ citations: [{ gone: true }], lost: 0 });
+  const before = wishes(both, name(1), 'passage');
+  expect(over(backTo(wish(both, about, name(1), null, id, 'passage'), about, before, id)).citations[0].quote_passage).toBe('Outro trecho');
 });
 
 test('undoing puts back what was wanted of each one', () => {

@@ -1,14 +1,19 @@
 // What the user says of a citation here is a request, which Stacks carries out (`services/tablet_requests.py` there, which reads these shapes).
-// This has no page, database or network. A citation has at most one request that counts.
-import type { Citation, Origin } from './types';
+// This has no page, database or network. A citation has at most two requests that count: one about the work it is of, or whether it is a citation,
+// and one about its passage. Neither depends on the other.
+import type { Citation, Origin, Place } from './types';
 
 /** Which work is cited. `key` is the one of Zotero, and `work` the number in Stacks: either may be missing. */
 export interface Cited { author: string; title: string; year: number; kind: string; key: string; work: number | null }
 /** A citation as the package had it, as its id changes when Stacks reads the work again. `n` tells apart those that are the same in everything. */
 export interface Name { origins: Origin[]; page: number; printed: string; cited: Cited; review: string; quote: string; n: number }
 
-/** What the user wants of a citation. `cited` comes only with `update`. */
-export interface Wish { what: 'confirm' | 'reject' | 'update'; cited?: Cited }
+/** What a citation supports now: `was` is what the package had, by which Stacks knows whether it changed there. */
+export interface Passage { start: Place; end: Place; text: string; was: string; /** The number of the page where it ends. */ printed: string }
+/** What the user wants of a citation. `cited` comes only with `update`, and `passage` with `resize`. */
+export interface Wish { what: 'confirm' | 'reject' | 'update' | 'resize'; cited?: Cited; passage?: Passage }
+type Lane = 'work' | 'passage';
+const laneOf = ({ what }: Pick<Wish, 'what'>): Lane => (what === 'resize' ? 'passage' : 'work');
 export interface Request extends Wish {
   book: string; id: string; at: string;
   /** Which PDF it is, also if the book leaves the tablet. */
@@ -23,7 +28,8 @@ export interface Request extends Wish {
 export const citedOf = (c: Citation): Cited => ({ author: c.cited_author_name, title: c.cited_title, year: c.cited_year, kind: c.cited_kind, key: c.cited_zotero_key ?? '', work: c.cited_work_id });
 export const sameCited = (a: Cited, b: Cited) => a.author === b.author && a.title === b.title && a.year === b.year && a.kind === b.kind;
 
-const plain = ({ origins, cited, review }: Pick<Name, 'origins' | 'cited' | 'review'>) => JSON.stringify([origins.map((o) => [o.page, o.note, o.raw]), cited.author, cited.title, cited.year, cited.kind, review]);
+/** Not its review: once Stacks has changed the passage it is reviewed, and what was said of its work still stands. */
+const plain = ({ origins, cited }: Pick<Name, 'origins' | 'cited'>) => JSON.stringify([origins.map((o) => [o.page, o.note, o.raw]), cited.author, cited.title, cited.year, cited.kind]);
 const keyOf = (n: Name) => `${plain(n)}${n.n}`;
 
 /** The name of each citation of a package, by its id. Those of an old package, which does not say where they came from, have none. */
@@ -41,16 +47,22 @@ export function namesOf(citations: Citation[]): Map<number, Name> {
 }
 
 /** A citation with what the user said of it. One that they say is none stays, `gone`, so that they can change their mind. */
-export interface Said extends Citation { request?: Request; gone?: boolean }
+export interface Said extends Citation { request?: Request; resized?: Request; gone?: boolean }
 
 /** The citations with the requests over them, and how many of the requests are about none of these. */
 export function withRequests(citations: Citation[], names: Map<number, Name>, requests: Request[]): { citations: Said[]; lost: number } {
-  const wanted = new Map(requests.filter((r) => !r.withdrawn).flatMap((r) => r.of.map((n) => [keyOf(n), r] as const)));
+  const wanted = new Map(requests.filter((r) => !r.withdrawn).flatMap((r) => r.of.map((n) => [laneOf(r) + keyOf(n), r] as const)));
   if (!wanted.size) return { citations, lost: 0 };
   const found = new Set<Request>();
-  const said = citations.map((c): Said => {
-    const name = names.get(c.id);
-    const request = name && wanted.get(keyOf(name));
+  const said = citations.map((as): Said => {
+    const name = names.get(as.id);
+    const [request, resized] = name ? (['work', 'passage'] as const).map((lane) => wanted.get(lane + keyOf(name))) : [];
+    let c: Said = as;
+    if (resized?.passage) {
+      found.add(resized);
+      const { start, end, text, printed } = resized.passage;
+      c = { ...c, resized, review: c.review === 'created' ? c.review : 'corrected', start_page: start[0], start_pos: start[1], end_page: end[0], end_pos: end[1], page_num: end[0], printed_page: printed, quote_passage: text };
+    }
     if (!request) return c;
     found.add(request);
     if (request.what === 'reject') return { ...c, request, gone: true };
@@ -61,19 +73,22 @@ export function withRequests(citations: Citation[], names: Map<number, Name>, re
   return { citations: said, lost: new Set(wanted.values()).size - found.size };
 }
 
-export type Before = [Name, Wish | null][];
-const wishOf = (r: Request | undefined): Wish | null => (r ? { what: r.what, ...(r.cited ? { cited: r.cited } : {}) } : null);
+/** Who has not been looked at, also if its passage was changed meanwhile. */
+export const isOpen = (c: Said) => !c.request && !c.gone && !(c.resized ? c.resized.of[0].review : c.review);
+
+export interface Before { lane: Lane; was: [Name, Wish | null][] }
+const wishOf = (r: Request | undefined): Wish | null => (r ? { what: r.what, ...(r.cited ? { cited: r.cited } : {}), ...(r.passage ? { passage: r.passage } : {}) } : null);
 /** What is wanted of some citations now, to put it back when the user undoes. */
-export const wishes = (requests: Request[], of: Name[]): Before => of.map((n) => [n, wishOf(requests.find((r) => !r.withdrawn && r.of.some((o) => keyOf(o) === keyOf(n))))]);
+export const wishes = (requests: Request[], of: Name[], lane: Lane = 'work'): Before => ({ lane, was: of.map((n) => [n, wishOf(requests.find((r) => !r.withdrawn && laneOf(r) === lane && r.of.some((o) => keyOf(o) === keyOf(n))))]) });
 
 type About = Pick<Request, 'book' | 'about'>;
-/** The requests of a book once this is what the user wants of these citations; null is nothing, as in the package. */
-export function wish(requests: Request[], about: About, of: Name[], want: Wish | null, newId: () => string, at = new Date().toISOString()): Request[] {
+/** The requests of a book once this is what the user wants of these citations; null is nothing, as in the package. What was said of the other thing stays. */
+export function wish(requests: Request[], about: About, of: Name[], want: Wish | null, newId: () => string, lane: Lane = want ? laneOf(want) : 'work', at = new Date().toISOString()): Request[] {
   const these = new Set(of.map(keyOf));
   const next: Request[] = [];
   for (const r of requests) {
     const left = r.of.filter((n) => !these.has(keyOf(n)));
-    if (r.withdrawn || left.length === r.of.length) { next.push(r); continue; }
+    if (r.withdrawn || laneOf(r) !== lane || left.length === r.of.length) { next.push(r); continue; }
     if (r.sent) next.push({ ...r, withdrawn: true, at });
     if (left.length) { const { sent: _, ...rest } = r; next.push({ ...rest, id: newId(), of: left }); }
   }
@@ -83,9 +98,9 @@ export function wish(requests: Request[], about: About, of: Name[], want: Wish |
 
 /** Puts back what was wanted before, all that was the same in one request. */
 export function backTo(requests: Request[], about: About, before: Before, newId: () => string): Request[] {
-  const groups = new Map<string, Before>();
-  for (const b of before) groups.set(JSON.stringify(b[1]), [...(groups.get(JSON.stringify(b[1])) ?? []), b]);
-  return [...groups.values()].reduce((all, g) => wish(all, about, g.map(([n]) => n), g[0][1], newId), requests);
+  const groups = new Map<string, Before['was']>();
+  for (const b of before.was) groups.set(JSON.stringify(b[1]), [...(groups.get(JSON.stringify(b[1])) ?? []), b]);
+  return [...groups.values()].reduce((all, g) => wish(all, about, g.map(([n]) => n), g[0][1], newId, before.lane), requests);
 }
 
 /** Who has to look at it: the rule is that of `doubtsOf` of Stacks, without the opinions of its model. */
