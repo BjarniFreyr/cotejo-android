@@ -1,0 +1,9 @@
+node_modules/
+dist/
+# Books and packages must never be published.
+*.pdf
+*.epub
+*.stacks
+# Notes of whoever develops it, which stay in their computer.
+PLANO.md
+CLAUDE.md
