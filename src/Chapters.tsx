@@ -27,7 +27,8 @@ export function Chapters({ file, book, zoom, target, touched, start, onPlace, on
   onPlaceSeen: (page: number, from: number, to: number) => void;
   /** The number of the printed page being read, or nothing where the book does not have them. */
   onPrinted: (label: string) => void;
-  onTouch: (page: Page, x: number, y: number, scale: number) => void;
+  /** Without a page when it was beside them. */
+  onTouch: (page: Page | null, x: number, y: number, scale: number) => void;
   onDrawn: (sheet: number, ms: number) => void;
   over: Over;
 }) {
@@ -87,7 +88,7 @@ export function Chapters({ file, book, zoom, target, touched, start, onPlace, on
       onShown={() => { if (paper.turn !== turn) setTurn(paper.turn); }} // those just rendered were measured after the places were given
       onPlace={({ page: i, part }) => { const [{ page }, at] = [blocks[i], placeAt(i, part * paper.height(i))]; onPrinted(printed(i, at)); onPlace({ page, part: at / (book.contents[page].text.length || 1) }); }}
       onSheet={(i) => { reading.current = i; onPlaceSeen(blocks[i].page + 1, blocks[i].start, blocks[i].end); }}
-      onTap={(i, x, y) => onTouch(pageOf(i), x, y, 1)}
+      onTap={(i, x, y) => onTouch(pageOf(i), x, y, 1)} onBeside={() => onTouch(null, 0, 0, 1)}
       sheet={(i) => <Stretch key={i} file={file} onPicture={setEnlarged} paper={paper} num={i} content={book.contents[blocks[i].page]} words={paper.words(i)} book={book} width={width} font={FONT * zoom} top={tops[i]} touched={touched} />}
       over={(box, gesture, left, sheetAt) => over(box, gesture, { left, tops, view, sheetAt, sheetOf: (place) => paper.sheetOf(place), pageOf, scaleOf: () => 1, most: 0 })} />
     {enlarged && <Enlarged file={file} picture={enlarged} onClose={() => setEnlarged(null)} />}
@@ -113,7 +114,7 @@ const Stretch = memo(function Stretch({ file, onPicture, paper, num, content, wo
   };
   const shown = useMemo(() => ({ ...content, words }), [content, words]);
   return (
-    <div data-page={num + 1} data-chapter={content.page_num} className="absolute bg-white text-black" style={{ top, left: `max(8px, calc(50% - ${width / 2}px))`, width, height: paper.height(num) + (paper.blocks[num].last ? 0 : 1) }}>{/* one more, or a line of the background is seen between two */}
+    <div data-page={num + 1} data-chapter={content.page_num} className="sheet absolute" style={{ top, left: `max(8px, calc(50% - ${width / 2}px))`, width, height: paper.height(num) + (paper.blocks[num].last ? 0 : 1) }}>{/* one more, or a line of the background is seen between two */}
       <div ref={el} style={{ fontSize: font }} onClick={enlarge} />
       <Covers content={shown} book={book} scale={1} touched={touched} />
     </div>

@@ -26,7 +26,8 @@ export function Pages({ doc, book, sizes, zoom, target, touched, start, onPlace,
   /** A PDF opened alone only tells the size of a page when it is drawn. */
   onSize: (page: number, size: { width: number; height: number }) => void;
   onPage: (page: number) => void;
-  onTouch: (page: Page, x: number, y: number, scale: number) => void;
+  /** Without a page when it was beside them, or when nothing is known of what is on it. */
+  onTouch: (page: Page | null, x: number, y: number, scale: number) => void;
   onDrawn: (page: number, ms: number) => void;
   over: Over;
 }) {
@@ -45,7 +46,7 @@ export function Pages({ doc, book, sizes, zoom, target, touched, start, onPlace,
   };
   return (
     <Scroller view={view} onView={setView} width={width} tops={tops} total={total} zoom={zoom} target={target} topOf={topOf} start={start} onPlace={onPlace} onZoom={onZoom} onSheet={(i) => onPage(i + 1)}
-      onTap={(i, x, y) => { const content = book?.contents[i]; if (content) onTouch(content, x / scaleOf(i), y / scaleOf(i), scaleOf(i)); }}
+      onTap={(i, x, y) => onTouch(book?.contents[i] ?? null, x / scaleOf(i), y / scaleOf(i), scaleOf(i))} onBeside={() => onTouch(null, 0, 0, 1)}
       sheet={(i, onScreen) => <Sheet key={i} doc={doc} num={i + 1} size={sizes[i]} content={book?.contents[i]} book={book} width={width} top={tops[i]} onScreen={onScreen} touched={touched} onSize={onSize} onDrawn={onDrawn} />}
       over={(box, gesture, left, sheetAt) => over(box, gesture, { left, tops, view, sheetAt, scaleOf, sheetOf: ([page]) => page - 1, pageOf: (i) => book!.contents[i], most: 1 })} />
   );
@@ -82,9 +83,9 @@ function Sheet({ doc, num, size, content, book, width, top, onScreen, touched, o
   }, []);
 
   return (
-    <div data-page={num} className="absolute bg-white shadow-lg" style={{ top, left: `max(8px, calc(50% - ${width / 2}px))`, width, height: size.height * scale }}>
-      <div ref={paper} className="w-full h-full" />
-      {failed && <p className="absolute inset-0 text-black p-6">Não consegui desenhar esta página: {failed}</p>}
+    <div data-page={num} className="sheet absolute shadow-lg" style={{ top, left: `max(8px, calc(50% - ${width / 2}px))`, width, height: size.height * scale }}>
+      <div ref={paper} className="drawn w-full h-full" />
+      {failed && <p className="absolute inset-0 p-6">Não consegui desenhar esta página: {failed}</p>}
       {content && <Covers content={content} book={book!} scale={scale} touched={touched} />}
     </div>
   );

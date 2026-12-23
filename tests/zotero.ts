@@ -131,7 +131,7 @@ export async function syncNow() { await press('Sincronizar agora'); await wait(1
 /** The book, opened from the library, with the panel of Zotero on the side. */
 export async function read() { await press('An Invented Book'); await settled(); }
 export const panel = async () => { if (!(await b.run('!!document.querySelector("[aria-label=Zotero]")'))) await press('Zotero'); await still(); };
-export const marks = (color: string) => b.run<number>(`[...document.querySelectorAll('[data-page] > .mix-blend-multiply')].filter((e) => e.style.background === "${color}").length`);
+export const marks = (color: string) => b.run<number>(`[...document.querySelectorAll('[data-page] > .cover')].filter((e) => e.style.background === "${color}").length`);
 export const [RED, YELLOW, BLUE] = ['rgb(255, 102, 102)', 'rgb(255, 212, 0)', 'rgb(46, 168, 229)'];
 export async function mark(line: number) { await b.drag(await at(line, 0), [await at(line, 3)], { hold: 600 }); await press('Destacar em vermelho'); }
 export async function write(comment: string) {

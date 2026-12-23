@@ -6,7 +6,7 @@ import { add, address, at, b, fine, folder, go, handle, library, press, quote, s
 
 const RED = 'rgb(255, 102, 102)';
 const YELLOW = 'rgb(255, 212, 0)';
-const marks = (color: string) => b.run<number>(`[...document.querySelectorAll('[data-page] > .mix-blend-multiply')].filter((e) => e.style.background === "${color}").length`);
+const marks = (color: string) => b.run<number>(`[...document.querySelectorAll('[data-page] > .cover')].filter((e) => e.style.background === "${color}").length`);
 const mark = async (line = 4) => { await b.drag(await at(line, 0), [await at(line, 3)], { hold: 600 }); await press('Destacar em vermelho'); };
 
 test('a new package takes the place of the old one, and what was done here stays over it', async () => {

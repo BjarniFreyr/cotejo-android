@@ -122,6 +122,7 @@ export function Selection({ box, gesture, geometry, color, selected, onMark, onA
     const el = box.current!;
     let penSeen = -Infinity; // a hand resting near the pen touches the screen too
     let ignored = false;
+    let palm = false;
     let scrolledAt = -Infinity;
     let endedAt = -Infinity;
     let frame = 0;
@@ -175,6 +176,7 @@ export function Selection({ box, gesture, geometry, color, selected, onMark, onA
       endedAt = -Infinity;
       if (e.button > 0 || target.closest('[data-bar]')) return;
       ignored = !pen && (!!gesture.current?.pen || performance.now() - penSeen < 400);
+      palm = !pen && Math.max(e.width, e.height) > 90;
       if (ignored) return;
       if (!pen && gesture.current) { // a second finger: it is a pinch, unless the first one is already selecting
         if (!gesture.current.on) drop();
@@ -205,7 +207,7 @@ export function Selection({ box, gesture, geometry, color, selected, onMark, onA
         begin();
         return;
       }
-      if (!pen && (performance.now() - scrolledAt < 150 || Math.max(e.width, e.height) > 90)) return; // it stops the pages, or is a palm
+      if (palm || (!pen && performance.now() - scrolledAt < 150)) return; // it stops the pages
       let found = find(e.clientX, e.clientY, 24);
       if (!found) return; // on the margin even a pen scrolls
       const dy = pen ? -0.2 * (found.word[5] - found.word[3]) * geometry.scaleOf(found.sheet) : 0; // a stroke just under a line is meant for it
@@ -247,7 +249,7 @@ export function Selection({ box, gesture, geometry, color, selected, onMark, onA
     };
     const clicked = (e: Event) => {
       if ((e.target as HTMLElement).closest('[data-bar]')) return;
-      if (performance.now() - endedAt < 400) return e.stopPropagation(); // the end of a selection is not a touch on a note
+      if (palm || performance.now() - endedAt < 400) return e.stopPropagation(); // a hand that rests, or the end of a selection, is not a touch on a note
       if (!now.current.chosen) return;
       e.stopPropagation();
       setChosen(null);
@@ -304,8 +306,8 @@ export function Selection({ box, gesture, geometry, color, selected, onMark, onA
   return (
     <>
       {covers.map((style, i) => (chosen || adjusted
-        ? <div key={i} data-chosen className="absolute pointer-events-none bg-[#1d5fb8] opacity-30" style={style} />
-        : selected!.mark && <div key={i} data-selected className="absolute pointer-events-none outline-2 outline-[#1d5fb8] rounded-[1px]" style={style} />))}
+        ? <div key={i} data-chosen className="absolute pointer-events-none bg-(--choice) opacity-30" style={style} />
+        : selected!.mark && <div key={i} data-selected className="absolute pointer-events-none outline-2 outline-(--choice) rounded-[1px]" style={style} />))}
       <Handle edge="start" x={head.left - HANDLE} y={head.top + head.height} />
       <Handle edge="end" x={tail.left + tail.width} y={tail.top + tail.height} />
       {chosen && !moving && (
@@ -328,7 +330,7 @@ export function Selection({ box, gesture, geometry, color, selected, onMark, onA
 function Handle({ edge, x, y }: { edge: 'start' | 'end'; x: number; y: number }) {
   return (
     <div data-edge={edge} className={`absolute z-10 touch-none flex ${edge === 'start' ? 'justify-end' : ''}`} style={{ left: x, top: y, width: HANDLE, height: HANDLE }}>
-      <span className={`w-6 h-6 bg-[#1d5fb8] rounded-full shadow ${edge === 'start' ? 'rounded-tr-none' : 'rounded-tl-none'}`} />
+      <span className={`w-6 h-6 bg-(--choice) rounded-full shadow ${edge === 'start' ? 'rounded-tr-none' : 'rounded-tl-none'}`} />
     </div>
   );
 }

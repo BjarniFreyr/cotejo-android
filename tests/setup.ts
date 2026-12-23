@@ -36,6 +36,29 @@ export async function press(name: string) {
   await b.tap(p);
 }
 export const handle = (edge: 'start' | 'end') => b.run<Point>(`(() => { const r = document.querySelector('[data-edge="${edge}"] span').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
+/** Writes in the box that is open. */
+export async function type(what: string) {
+  await b.run('document.querySelector("dialog input:not([type=range])").focus()');
+  await b.send('Input.insertText', { text: what });
+}
+/** Closes the box that is open by a touch outside it. */
+export async function shut() {
+  await b.tap({ x: 20, y: 560 });
+  await b.until('the box to close', () => b.run('!document.querySelector("dialog")'));
+}
+export const css = (selector: string, name: string) => b.run<string>(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).${name}`);
+export const header = () => b.run<boolean>('!!document.querySelector("header")');
+export const panel = () => b.run<boolean>('!!document.querySelector("aside")');
+export const boxed = () => b.run<boolean>('!!document.querySelector("dialog")');
+/** Puts another paper under the text. */
+export const paper = async (name: string) => { await press('Aparência'); await press(name); await shut(); };
+/** Along the slider, from 0 to 1. */
+export async function slide(to: number) {
+  const { from, y, left, width } = await b.run<{ from: number; y: number; left: number; width: number }>('(() => { const e = document.querySelector("dialog input[type=range]"); const r = e.getBoundingClientRect(); return { from: r.x + 15 + (r.width - 30) * e.value / e.max, y: r.y + r.height / 2, left: r.x + 15, width: r.width - 30 }; })()');
+  await b.drag({ x: from, y }, [{ x: left + width * to, y }]);
+  await wait(400);
+}
+export const along = () => b.run<string>('document.querySelector("[data-along]").innerText');
 export const quote = () => b.run<string>('document.querySelector("aside .quote")?.innerText ?? ""');
 /** What the bar copies: `browser.ts` keeps it in the page, so that the clipboard of the computer is left alone. */
 export async function copied() {

@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'bun:test';
 import { wait } from './browser';
 import { NAME, begin, epub, epubPack, find, read, ready, where } from './epub';
 import { enter, put, start, still as downloaded } from './koofr';
-import { address, b, fine, go, press, quote, scrolled, text } from './setup';
+import { address, b, fine, go, press, quote, scrolled, shut, text, type } from './setup';
 
 beforeEach(begin);
 
@@ -32,10 +32,11 @@ test('titles, printed pages and the way back', async () => {
   expect(await top()).toBe(12);
   expect(await text()).toContain('p. 21 · 2/3');
   await b.shot('epub-chapter');
-  await b.run('void (window.prompt = (said) => { window.said = said; return "13"; })');
   await press('p. 21');
+  expect(await b.run<string>('document.querySelector("dialog form input").placeholder')).toBe('Página impressa: 11 a 22');
+  await type('13');
+  await press('Ir');
   await wait(400);
-  expect(await b.run<string>('window.said')).toContain('(11 a 22)');
   expect(await text()).toContain('p. 13 · 1/3');
   expect(await find(1, 'Parágrafo 21 do')).not.toBeNull();
   await press('← Voltar');
@@ -63,7 +64,9 @@ test('what is being read stays when the letters change, and when the book is ope
   expect(before.n).toBeGreaterThan(10);
   // With other letters the lines are others: the same paragraph, or the one beside it.
   const near = async () => expect(Math.abs((await here()).n - before.n)).toBeLessThanOrEqual(1);
+  await press('Aparência');
   await press('Aumentar');
+  await shut();
   await wait(800);
   await near();
   expect(await b.run<string>('getComputedStyle(document.querySelector("[data-chapter] p")).fontSize')).toBe('22.8px');

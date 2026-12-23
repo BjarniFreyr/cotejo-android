@@ -55,7 +55,7 @@ test('highlights of Zotero are shown where their address says', async () => {
   await press(NAME);
   await ready();
   expect([await covers('e.style.background === "rgb(255, 212, 0)"'), await covers(red), await covers('e.style.background === "rgb(46, 168, 229)"')]).toEqual([1, 1, 1]);
-  const [over, words] = [await b.run<{ x: number; y: number; right: number; bottom: number }>(`(() => { const { x, y, right, bottom } = [...document.querySelectorAll('[data-chapter] > .mix-blend-multiply')].find((e) => ${red}).getBoundingClientRect(); return { x, y, right, bottom }; })()`), await find(1, 'bordo e cita Rui Sá.2')];
+  const [over, words] = [await b.run<{ x: number; y: number; right: number; bottom: number }>(`(() => { const { x, y, right, bottom } = [...document.querySelectorAll('[data-chapter] > .cover')].find((e) => ${red}).getBoundingClientRect(); return { x, y, right, bottom }; })()`), await find(1, 'bordo e cita Rui Sá.2')];
   expect(over.x < words!.x && over.right > words!.x && over.y < words!.y && over.bottom > words!.y).toBe(true);
   await b.tap(words!);
   expect(await quote()).toBe('bordo');

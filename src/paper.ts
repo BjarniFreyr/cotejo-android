@@ -72,7 +72,7 @@ function dressed(text: Text, { size, bold, italic, caps, case: letters, color, u
   if (italic) el.style.fontStyle = 'italic';
   if (caps) el.style.fontVariantCaps = 'small-caps';
   if (letters) el.style.textTransform = letters;
-  if (color) el.style.color = color;
+  if (color) { el.dataset.ink = ''; el.style.setProperty('--said', color); } // it was chosen for white paper: the style sheet makes it fit the others
   if (under || strike) el.style.textDecorationLine = [under && 'underline', strike && 'line-through'].filter(Boolean).join(' ');
   if (mono) el.style.fontFamily = 'monospace';
   if (space) el.style.letterSpacing = `${space}em`;

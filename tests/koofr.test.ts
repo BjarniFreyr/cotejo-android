@@ -15,7 +15,7 @@ beforeEach(async () => {
 const own = () => readFileSync(join(folder, 'book.pdf'));
 const kept = () => b.run<string[]>('navigator.storage.getDirectory().then((d) => d.getDirectoryHandle("stacks-leitor")).then(async (d) => { const all = []; for await (const k of d.keys()) all.push(k); return all.sort(); })');
 const RED = 'rgb(255, 102, 102)';
-const reds = () => b.run<number>(`[...document.querySelectorAll('[data-page] > .mix-blend-multiply')].filter((e) => e.style.background === "${RED}").length`);
+const reds = () => b.run<number>(`[...document.querySelectorAll('[data-page] > .cover')].filter((e) => e.style.background === "${RED}").length`);
 
 test('a book comes without a cable, in parts, also when the internet fails on the way', async () => {
   const large = pdf(12, 9 << 20);

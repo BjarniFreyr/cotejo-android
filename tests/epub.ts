@@ -59,8 +59,9 @@ export interface Marked { key: string; text: string; cfi: string; sort: string; 
 
 /** Printed pages begin at every tenth paragraph: 11 to 14 in the first chapter, and 21 and 22 in the second. The last chapter, of the notes, has no addresses.
  * With `pictures`: a map before the third paragraph, a sign inside the fifth, five maps after the notes, and a page more, with only a map.
+ * Without `printed`, the book has none of those pages.
  * With `look`: how the first chapter looks, with a heading, an item of a list, a link to the second chapter, and an empty line inside a paragraph. */
-export function epubPack(size: number, { marks = [], title = 'An Invented EPUB', made = '2026-01-01T00:00:00Z', pictures = false, look = false }: { marks?: Marked[]; title?: string; made?: string; pictures?: boolean; look?: boolean } = {}): Uint8Array {
+export function epubPack(size: number, { marks = [], title = 'An Invented EPUB', made = '2026-01-01T00:00:00Z', pictures = false, look = false, printed = true }: { marks?: Marked[]; title?: string; made?: string; pictures?: boolean; look?: boolean; printed?: boolean } = {}): Uint8Array {
   const notes: any[] = [];
   const pages = TITLES.map((title, i) => {
     const num = i + 1;
@@ -72,7 +73,7 @@ export function epubPack(size: number, { marks = [], title = 'An Invented EPUB',
     for (let n = 1; n <= (LONG[i] ?? 0); n++) {
       text += '\n';
       let [elements, texts] = [0, 0];
-      if (n % 10 === 1) { format.breaks.push([text.length, String(10 * num + (n - 1) / 10 + 1)]); elements++; }
+      if (printed && n % 10 === 1) { format.breaks.push([text.length, String(10 * num + (n - 1) / 10 + 1)]); elements++; }
       for (const [said, style] of pieces(num, n)) {
         const [at, node] = [text.length, address.nodes.length];
         text += said;
@@ -91,7 +92,7 @@ export function epubPack(size: number, { marks = [], title = 'An Invented EPUB',
       text += note.text;
       note.parts = [[[num, note.start_pos], [num, text.length]]];
     }
-    return { page_num: num, printed_page: i ? `${10 * num + 1}` : '', text, body: [0, text.length], holes: [], markers, format, address: i === 2 ? null : address, highlights: [] as object[] };
+    return { page_num: num, printed_page: i && printed ? `${10 * num + 1}` : '', text, body: [0, text.length], holes: [], markers, format, address: i === 2 ? null : address, highlights: [] as object[] };
   });
   marks.forEach(({ key, text, cfi, sort, color = '#ffd400' }, i) => {
     const page = pages[Number(/\/6\/(\d+)/.exec(cfi)![1]) / 2 - 1];
@@ -157,7 +158,7 @@ export const leave = (how?: Parameters<typeof epubPack>[1]) => {
 /** Until the sheets are there and all of them were measured. */
 export const ready = async () => { await b.until('the text', () => b.run('!!document.querySelector("[data-chapter] p")')); await wait(800); };
 export const read = async () => { await add('livro.epub', 'livro.stacks'); await press(NAME); await ready(); };
-export const covers = (style = 'true') => b.run<number>(`[...document.querySelectorAll('[data-chapter] > .mix-blend-multiply')].filter((e) => ${style}).length`);
+export const covers = (style = 'true') => b.run<number>(`[...document.querySelectorAll('[data-chapter] > .cover')].filter((e) => ${style}).length`);
 export const red = 'e.style.background === "rgb(255, 102, 102)"';
 export const where = async (chapter: number, words: string, last = false) => { const p = await find(chapter, words, last); if (!p) throw new Error(`“${words}” is not on the screen`); return p; };
 /** Chooses from some words to others. */

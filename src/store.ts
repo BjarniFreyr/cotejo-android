@@ -3,6 +3,7 @@ import type { Codebook } from './codes';
 import type { Koofr } from './koofr';
 import { Change, Saved, There, chosen, nextChange, plan, settled } from './states';
 import type { Request } from './requests';
+import type { Theme } from './View';
 import { newKey, ofZotero } from './marks';
 
 export type { Change, Saved, There };
@@ -200,8 +201,8 @@ export async function leaving(): Promise<Request[]> {
 /** What Stacks has dealt with is in the package, as it was left there, and is not asked any more. */
 export const forgetAnswered = (book: string, ids: string[] = []) => changeRequests(book, (old) => old.filter((r) => !ids.includes(r.id)));
 
-/** `reading` is the book that is open, `copied` when the last safety copy was made, `recent` the keys of the last codes used, `told` the last list of books that went to Koofr, and `asked` the last requests. */
-interface Settings { reading: string; copied: string; account: Account; codebook: Codebook; recent: string[]; koofr: Koofr; told: string; asked: string }
+/** `reading` is the book that is open, `copied` when the last safety copy was made, `recent` the keys of the last codes used, `told` the last list of books that went to Koofr, `asked` the last requests, and `theme` the paper that books are read on. */
+interface Settings { reading: string; copied: string; account: Account; codebook: Codebook; recent: string[]; koofr: Koofr; told: string; asked: string; theme: Theme }
 export const setting = <K extends keyof Settings>(name: K) => read<Settings[K] | undefined>('settings', (s) => s.get(name));
 export const setSetting = <K extends keyof Settings>(name: K, value: Settings[K] | undefined) => write('settings', (s) => { if (value === undefined) s.delete(name); else s.put(value, name); });
 

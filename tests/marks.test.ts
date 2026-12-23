@@ -3,7 +3,7 @@ import { wait } from './browser';
 import { at, b, bar, began, chosen, copied, fine, handle, press, quote, scrolled, text } from './setup';
 
 test('highlights are made, changed, deleted and undone', async () => {
-  const covers = (style: string) => b.run<number>(`[...document.querySelectorAll('[data-page="1"] > .mix-blend-multiply')].filter((e) => ${style}).length`);
+  const covers = (style: string) => b.run<number>(`[...document.querySelectorAll('[data-page="1"] > .cover')].filter((e) => ${style}).length`);
   const red = 'e.style.background === "rgb(255, 102, 102)"';
   await b.drag(await at(4, 0), [await at(4, 3)], { hold: 600 });
   await press('Destacar em vermelho');

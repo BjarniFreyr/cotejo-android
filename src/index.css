@@ -16,6 +16,10 @@
   :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 1px; }
   button:not(:disabled), summary { cursor: pointer; }
   dialog::backdrop { background: rgb(0 0 0 / 0.6); }
+  /* The paper that a book is read on (View.tsx). Only colours: anything that changed the size of the text would have to be measured again. */
+  :root, [data-theme='white'] { --paper: #fff; --ink: #000; --pale: #475569; --rule: #94a3b8; --frame: #cbd5e1; --blank: #e2e8f0; --choice: #1d5fb8; --over: multiply; --strength: 1; }
+  [data-theme='sepia'] { --paper: #f4ead5; --ink: #2e2419; --pale: #6b5a44; --rule: #b3a184; --frame: #d3c3a4; --blank: #e4d6ba; --choice: #1d5fb8; --over: multiply; --strength: 1; }
+  [data-theme='night'] { --paper: #181a1f; --ink: #d5d1c8; --pale: #a3a9b5; --rule: #59606e; --frame: #474d5a; --blank: #2a2e37; --choice: #5b9df5; --over: screen; --strength: 0.75; }
 }
 
 @layer components {
@@ -33,23 +37,38 @@
   .label { @apply block text-xs text-muted mb-1; }
   .quote { font-family: Georgia, serif; @apply text-[15px] leading-relaxed; }
   .error { @apply border border-[#7f2d2d] bg-[#2a1416] text-[#ffb4b4] rounded px-3 py-2 text-sm my-2; }
-  /* The text of an EPUB, on white. Its boxes are measured apart (paper.ts), so all that gives it its shape is here and in the size of its letters. */
+  .sheet { background: var(--paper); color: var(--ink); }
+  .cover { mix-blend-mode: var(--over); }
+  /* A page of a PDF was drawn on white. Multiplied by the paper, its white is the paper and its black is black; turned over, and added to the paper, its white is the paper and its black is light. */
+  [data-theme='sepia'] .drawn canvas { mix-blend-mode: multiply; }
+  [data-theme='night'] .drawn canvas { filter: invert(1) hue-rotate(180deg) brightness(0.84); mix-blend-mode: screen; }
+  .slider { @apply w-full h-11 block touch-none; appearance: none; background: linear-gradient(var(--color-line), var(--color-line)) center / 100% 6px no-repeat; }
+  .slider::-webkit-slider-thumb { appearance: none; width: 30px; height: 30px; border-radius: 50%; background: var(--color-accent); }
+  /* The text of an EPUB. Its boxes are measured apart (paper.ts), so all that gives it its shape is here and in the size of its letters. */
   .paper-text { display: flow-root; font-family: Georgia, 'Noto Serif', serif; line-height: 1.6; overflow-wrap: anywhere; padding-inline: min(1.5em, 2.2rem); }
   .paper-text p { padding-bottom: 0.7em; }
   .paper-text h2 { font-size: 1.25em; font-weight: 600; line-height: 1.35; padding-block: 0.8em 0.7em; }
   .paper-text .quoted { font-size: 0.95em; margin-left: 1.5em; }
   .paper-text.as-in-book p, .paper-text.as-in-book h2 { padding: 0; font-size: 1em; font-weight: inherit; line-height: inherit; }
-  .paper-text.as-in-book hr { margin: 1em 0 -0.4em; border-top: 1px solid #94a3b8; }
+  .paper-text.as-in-book hr { margin: 1em 0 -0.4em; border-top: 1px solid var(--rule); }
   .paper-text [data-item]::before { content: attr(data-item); display: inline-block; min-width: 1.8em; margin-left: -1.8em; padding-right: 0.5em; text-align: right; text-indent: 0; white-space: nowrap; }
   .paper-text sub { line-height: 0; vertical-align: sub; position: static; }
   .paper-text i { font-style: italic; }
   .paper-text b { font-weight: 600; }
   .paper-text sup { font-size: 0.7em; line-height: 0; vertical-align: super; position: static; }
-  .picture img { width: 100%; height: 100%; object-fit: contain; }
-  .picture[data-missing] { background: #e2e8f0; }
+  /* The colours of a book are for white paper: on the others they keep the hue, and are as far from the paper. */
+  .paper-text [data-ink] { color: var(--said); }
+  [data-theme='sepia'] .paper-text [data-ink] { color: oklch(from var(--said) calc(l * 0.88) c h); }
+  [data-theme='night'] .paper-text [data-ink] { color: oklch(from var(--said) calc(0.97 - 0.3 * l) min(c, 0.14) h); }
+  /* Some pictures have no background, and count on white paper. At night they keep their colours, a little darker; one in the middle of a line is as a letter, and is turned over as the pages of a PDF are. */
+  .picture img { width: 100%; height: 100%; object-fit: contain; background: #fff; }
+  [data-theme='sepia'] .paper-text .picture img { mix-blend-mode: multiply; }
+  [data-theme='night'] .picture img { filter: brightness(0.85); }
+  [data-theme='night'] .paper-text .inline-picture img { background: none; filter: invert(1) hue-rotate(180deg) brightness(0.84); mix-blend-mode: screen; }
+  .picture[data-missing] { background: var(--blank); }
   .paper-text .my-picture { margin: 0 auto 0.9em; }
   .paper-text .inline-picture { display: inline-block; vertical-align: text-bottom; margin-inline: 0.2em; }
-  .paper-text .printed::before { content: 'p. ' attr(data-label); font: 0.65em system-ui, sans-serif; color: #475569; border: 1px solid #cbd5e1; border-radius: 3px; padding: 0 0.3em; margin-inline: 0.3em; }
+  .paper-text .printed::before { content: 'p. ' attr(data-label); font: 0.65em system-ui, sans-serif; color: var(--pale); border: 1px solid var(--frame); border-radius: 3px; padding: 0 0.3em; margin-inline: 0.3em; }
   .prose { @apply space-y-2 leading-relaxed; }
   .prose :is(h1, h2, h3) { @apply font-semibold; }
   .prose ul { @apply list-disc pl-5; }

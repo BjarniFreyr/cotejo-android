@@ -3,7 +3,7 @@ import { wait } from './browser';
 import { address, at, b, fine, go, library, press, quote, scrolled, settled, site, text } from './setup';
 
 const RED = 'rgb(255, 102, 102)';
-const marks = (color: string) => b.run<number>(`[...document.querySelectorAll('[data-page] > .mix-blend-multiply')].filter((e) => e.style.background === "${color}").length`);
+const marks = (color: string) => b.run<number>(`[...document.querySelectorAll('[data-page] > .cover')].filter((e) => e.style.background === "${color}").length`);
 const mark = async (line = 4) => { await b.drag(await at(line, 0), [await at(line, 3)], { hold: 600 }); await press('Destacar em vermelho'); };
 const ready = () => b.until('the program to be kept', () => b.run('navigator.serviceWorker.ready.then(() => !!navigator.serviceWorker.controller)'));
 

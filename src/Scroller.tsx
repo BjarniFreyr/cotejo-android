@@ -9,7 +9,7 @@ export interface Spot { page: number; part: number }
  * Sheets, one under the other, of which only those near the screen exist: the pages of a PDF, or stretches of an EPUB. It has the scroll and
  * the pinch, and keeps what is being read where it is when the sizes change.
  */
-export function Scroller({ view, onView, width, tops, total, zoom, target, topOf, start, onPlace, onZoom, onSheet, onTap, onShown, sheet, over }: {
+export function Scroller({ view, onView, width, tops, total, zoom, target, topOf, start, onPlace, onZoom, onSheet, onTap, onBeside, onShown, sheet, over }: {
   view: View;
   onView: (view: View) => void;
   /** That of the sheets. */
@@ -29,6 +29,8 @@ export function Scroller({ view, onView, width, tops, total, zoom, target, topOf
   onSheet: (sheet: number) => void;
   /** In pixels, from the corner of the sheet. */
   onTap: (sheet: number, x: number, y: number) => void;
+  /** A tap that was not on a sheet. */
+  onBeside?: () => void;
   /** The sheets were rendered, and are not seen yet: their sizes may still change. */
   onShown?: () => void;
   /** Each has its number, from 1, in `data-page`. */
@@ -129,15 +131,17 @@ export function Scroller({ view, onView, width, tops, total, zoom, target, topOf
   useEffect(() => onSheet(current), [current]);
 
   const tap = (e: MouseEvent) => {
-    const on = (e.target as HTMLElement).closest<HTMLElement>('[data-page]');
-    if (!on) return;
+    const target = e.target as HTMLElement;
+    if (target.closest('[data-bar], [data-edge]')) return;
+    const on = target.closest<HTMLElement>('[data-page]');
+    if (!on) return onBeside?.();
     const rect = on.getBoundingClientRect();
     onTap(Number(on.dataset.page) - 1, e.clientX - rect.left, e.clientY - rect.top);
   };
 
   const whole = Math.max(width + 16, view.width);
   return (
-    <div ref={box} className="flex-1 min-h-0 min-w-0 overflow-auto relative touch-pan-x touch-pan-y overscroll-contain select-none [overflow-anchor:none]" onClick={tap}
+    <div ref={box} data-scroll className="flex-1 min-h-0 min-w-0 overflow-auto relative touch-pan-x touch-pan-y overscroll-contain select-none [overflow-anchor:none]" onClick={tap}
       onScroll={(e) => { setTop(e.currentTarget.scrollTop); if (!pinch.current) { hold(view.width / 2, view.height / 3); onPlace({ page: held.current.page, part: held.current.part }); } }}>
       <div ref={inner} className="relative" style={{ height: total, width: whole }}>
         {view.width > 0 && tops.slice(first, last + 1).map((_, i) => sheet(first + i, first + i >= seen[0] && first + i <= seen[1]))}

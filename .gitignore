@@ -6,6 +6,7 @@ dist/
 *.stacks
 # Notes of whoever develops it, which stay in their computer.
 PLANO.md
+PLANO_MELHORIAS.md
 CLAUDE.md
 # The prototype that came from Stacks, already built.
 arquivo/
