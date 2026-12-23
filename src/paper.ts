@@ -1,25 +1,46 @@
 // The text of an EPUB, put on paper in stretches of some paragraphs, and measured. A stretch that was measured is as a page of a PDF: words with
 // their boxes. The rest of the program finds, chooses and marks with those.
 import type { Page } from './book';
+import type { Picture } from './pictures';
 import type { Place } from './types';
 
-/** Some paragraphs of a page: `page` is its place in the book, from 0, and the others are offsets in its text. */
-export interface Block { page: number; start: number; end: number; first: boolean; last: boolean }
+/** Some paragraphs of a page: `page` is its place in the book, from 0, and the others are offsets in its text. One may have only pictures, and then no text. */
+export interface Block { page: number; start: number; end: number; first: boolean; last: boolean; pictures: Picture[] }
 type Word = Page['words'][number];
 
 const LONG = 1500; // characters: about a screen
+const PICTURE = 750; // characters: what a picture between paragraphs counts as
 export const FONT = 19; // pixels, with a zoom of 1
 
-/** The book in stretches. Pages without text, such as a cover, have none. */
+const large = (pictures: Picture[]) => pictures.filter((p) => !p.inline);
+/** How much of the screen a stretch takes, in characters. */
+const weightOf = ({ start, end, pictures }: Block) => end - start + PICTURE * large(pictures).length;
+
+/** The book in stretches. Pages without text or pictures have none. */
 export function blocksOf(pages: Page[]): Block[] {
-  return pages.flatMap(({ text }, page) => {
+  return pages.flatMap(({ text, pictures = [] }, page) => {
     const blocks: Block[] = [];
-    let start = 0;
+    const put = (start: number, end: number, pictures: Picture[]) => {
+      if (pictures.length || text.slice(start, end).trim()) blocks.push({ page, start, end, first: !blocks.length, last: false, pictures });
+    };
+    let [start, line, next] = [0, 0, 0];
+    let own: Picture[] = [];
     for (const { index } of text.matchAll(/\n|$/g)) {
-      if (index - start < LONG && index < text.length) continue;
-      if (text.slice(start, index).trim()) blocks.push({ page, start, end: index, first: !blocks.length, last: false });
-      start = index + 1;
+      const here: Picture[] = [];
+      for (; next < pictures.length && (pictures[next].at < text.length || pictures[next].inline) && pictures[next].at <= index; next++) here.push(pictures[next]);
+      const many = large(here);
+      if (many.length > 2) { // too many before one paragraph: they go in stretches of their own, without text
+        if (line > start) put(start, line - 1, own);
+        [start, own] = [line, []];
+        while (many.length > 2) put(line, line, many.splice(0, 2));
+      }
+      own.push(...many, ...here.filter((p) => p.inline));
+      line = index + 1;
+      if (index - start + PICTURE * large(own).length < LONG && index < text.length) continue;
+      put(start, index, own);
+      [start, own] = [index + 1, []];
     }
+    for (const rest = pictures.slice(next); rest.length;) put(text.length, text.length, rest.splice(0, 2)); // after all the text, or without any
     if (blocks.length) blocks.at(-1)!.last = true;
     return blocks;
   });
@@ -33,21 +54,35 @@ export function paint(content: Page, block: Block): { el: HTMLElement; texts: [n
   const texts: [Text, number][] = [];
   const near = content.format!.marks.filter(([a, b]) => a < block.end && b > block.start);
   const breaks = content.format!.breaks.filter(([at]) => at >= block.start && at <= block.end);
+  const box = (picture: Picture) => {
+    const { width, height, inline } = picture;
+    const box = document.createElement(inline ? 'span' : 'div');
+    box.className = `picture ${inline ? 'inline-picture' : 'my-picture'}`;
+    box.dataset.picture = String(block.pictures.indexOf(picture));
+    // It grows with the letters, but never past the lines, nor taller than they are long: the size is known before the picture is there.
+    box.style.width = `min(100%, ${width / 16}em, ${(100 * width) / height}%)`;
+    box.style.aspectRatio = `${width} / ${height}`;
+    return box;
+  };
+  const between = large(block.pictures);
+  if (block.start === block.end) { el.append(...between.map(box)); return { el, texts }; }
   let start = block.start;
   for (const line of content.text.slice(block.start, block.end).split('\n')) {
     const end = start + line.length;
+    el.append(...between.filter((p) => p.at === start).map(box));
     const kind = near.find(([a, b, kind]) => (kind === 'h' || kind === 'quote') && a <= start && end <= b)?.[2];
     const p = document.createElement(kind === 'h' ? 'h2' : 'p');
     if (kind === 'quote') p.className = 'quoted';
     const on = near.filter(([a, b, kind]) => STYLED.includes(kind) && a < end && b > start);
     const here = breaks.filter(([at]) => at >= start && at <= end);
-    const say = (at: number) => here.filter(([a]) => a === at).forEach(([, label]) => {
+    const inside = block.pictures.filter((p) => p.inline && p.at >= start && p.at <= end);
+    const say = (at: number) => { p.append(...inside.filter((i) => i.at === at).map(box)); here.filter(([a]) => a === at).forEach(([, label]) => {
       const number = document.createElement('span'); // written by the style sheet, so as not to be text of the book
       number.className = 'printed';
       number.dataset.label = label;
       p.append(number);
-    });
-    const cuts = [...new Set([start, end, ...on.flatMap(([a, b]) => [a, b]), ...here.map(([at]) => at)])].filter((c) => c >= start && c <= end).sort((a, b) => a - b);
+    }); };
+    const cuts = [...new Set([start, end, ...on.flatMap(([a, b]) => [a, b]), ...here.map(([at]) => at), ...inside.map((i) => i.at)])].filter((c) => c >= start && c <= end).sort((a, b) => a - b);
     cuts.slice(0, -1).forEach((a, i) => {
       say(a);
       const text = document.createTextNode(content.text.slice(a, cuts[i + 1]));
@@ -149,30 +184,32 @@ export class Paper {
     const measured = { height: el.getBoundingClientRect().height, words: wordsOf(this.pages[block.page], block, el, texts) };
     this.host.replaceChildren();
     this.known.set(sheet, measured);
-    this.seen.letters += block.end - block.start;
+    this.seen.letters += weightOf(block);
     this.seen.height += measured.height;
     this.turn++;
     this.onMeasured(sheet, performance.now() - began);
     return measured;
   }
   height(sheet: number): number {
-    const { start, end } = this.blocks[sheet];
-    return this.known.get(sheet)?.height ?? (end - start) * (this.seen.letters > 5000 ? this.seen.height / this.seen.letters : this.guess);
+    return this.known.get(sheet)?.height ?? weightOf(this.blocks[sheet]) * (this.seen.letters > 5000 ? this.seen.height / this.seen.letters : this.guess);
   }
   words(sheet: number): Word[] { return this.measured(sheet).words; }
   /** Measures those around a sheet, so that going to it finds them where they will be. */
   around(sheet: number) { for (let i = Math.max(0, sheet - 2); i <= Math.min(this.blocks.length - 1, sheet + 4); i++) this.measured(i); }
 
-  /** The sheet that has a place, also if it is past the end of the page, or the next one if the page has no text. */
+  /** The one a page begins with. */
+  firstOf(page: number): number { return this.firsts.get(page - 1) ?? this.sheetOf([page, 0]); }
+
+  /** The sheet whose text has a place, also if it is past the end of the page, or the next one if the page has no sheets. */
   sheetOf([page, offset]: Place): number {
     const first = this.firsts.get(page - 1);
     if (first === undefined) {
       const next = this.blocks.findIndex((b) => b.page >= page - 1);
       return next < 0 ? this.blocks.length - 1 : next;
     }
-    let sheet = first;
-    while (this.blocks[sheet + 1]?.page === page - 1 && this.blocks[sheet + 1].start <= offset) sheet++;
-    return sheet;
+    let found = first;
+    for (let i = first; this.blocks[i]?.page === page - 1 && this.blocks[i].start <= offset; i++) if (this.blocks[i].end > this.blocks[i].start) found = i;
+    return found;
   }
 
   /** Measures all the rest while there is nothing else to do, so that the sheets do not move later. The function returned stops it. */

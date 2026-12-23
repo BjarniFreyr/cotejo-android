@@ -1,8 +1,10 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { MouseEvent, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Book, Page, Touched } from './book';
 import { Covers } from './Covers';
 import type { Over, Target } from './Pages';
+import { Enlarged } from './Enlarged';
 import { FONT, Paper, blocksOf, paint } from './paper';
+import { Picture, fill } from './pictures';
 import { Scroller, Spot } from './Scroller';
 
 const GAP = 12; // between a chapter and the next
@@ -10,7 +12,9 @@ const TITLE = 24; // over a title that was gone to
 const LINE = 38; // the widest column, in letters of the size of the font
 
 /** An EPUB: its chapters as text, one under the other. The zoom is of the letters, and the lines always fit the screen. */
-export function Chapters({ book, zoom, target, touched, start, onPlace, onZoom, onPlaceSeen, onPrinted, onTouch, onDrawn, over }: {
+export function Chapters({ file, book, zoom, target, touched, start, onPlace, onZoom, onPlaceSeen, onPrinted, onTouch, onDrawn, over }: {
+  /** The EPUB, which has the pictures. */
+  file: Blob;
   book: Book;
   zoom: number;
   target: Target | null;
@@ -36,7 +40,7 @@ export function Chapters({ book, zoom, target, touched, start, onPlace, onZoom, 
     if (!start || !book.contents[start.page]) return null;
     const offset = start.part * book.contents[start.page].text.length;
     const page = paper.sheetOf([start.page + 1, offset]);
-    return { page, part: Math.max(0, Math.min(1, (offset - blocks[page].start) / (blocks[page].end - blocks[page].start))) };
+    return { page, part: Math.max(0, Math.min(1, (offset - blocks[page].start) / (blocks[page].end - blocks[page].start || 1))) };
   }, []);
 
   paper.size(width, zoom);
@@ -70,29 +74,47 @@ export function Chapters({ book, zoom, target, touched, start, onPlace, onZoom, 
   }, [!view.width]);
   const topOf = () => {
     const { page, offset, top } = goal!;
-    const sheet = paper.sheetOf([page, offset ?? 0]);
-    const word = offset == null ? null : paper.words(sheet).find((w) => w[1] > offset);
-    if (!word || (top && blocks[sheet].first && word[0] <= blocks[sheet].start)) return tops[sheet] - GAP;
+    if (!offset && (top || offset == null)) return tops[paper.firstOf(page)] - GAP;
+    const sheet = paper.sheetOf([page, offset!]);
+    const words = paper.words(sheet);
+    const word = words.find((w) => w[1] > offset!) ?? words.at(-1);
+    if (!word) return tops[sheet] - GAP;
     return tops[sheet] + word[3] - (top ? TITLE : view.height / 3);
   };
-  return (
+  const [enlarged, setEnlarged] = useState<Picture | null>(null);
+  return (<>
     <Scroller view={view} onView={setView} width={width} tops={tops} total={total} zoom={zoom} target={goal} topOf={topOf} start={first} onZoom={onZoom}
       onShown={() => { if (paper.turn !== turn) setTurn(paper.turn); }} // those just rendered were measured after the places were given
-      onPlace={({ page: i, part }) => { const [{ page }, at] = [blocks[i], placeAt(i, part * paper.height(i))]; onPrinted(printed(i, at)); onPlace({ page, part: at / book.contents[page].text.length }); }}
+      onPlace={({ page: i, part }) => { const [{ page }, at] = [blocks[i], placeAt(i, part * paper.height(i))]; onPrinted(printed(i, at)); onPlace({ page, part: at / (book.contents[page].text.length || 1) }); }}
       onSheet={(i) => { reading.current = i; onPlaceSeen(blocks[i].page + 1, blocks[i].start, blocks[i].end); }}
       onTap={(i, x, y) => onTouch(pageOf(i), x, y, 1)}
-      sheet={(i) => <Stretch key={i} paper={paper} num={i} content={book.contents[blocks[i].page]} words={paper.words(i)} book={book} width={width} font={FONT * zoom} top={tops[i]} touched={touched} />}
+      sheet={(i) => <Stretch key={i} file={file} onPicture={setEnlarged} paper={paper} num={i} content={book.contents[blocks[i].page]} words={paper.words(i)} book={book} width={width} font={FONT * zoom} top={tops[i]} touched={touched} />}
       over={(box, gesture, left, sheetAt) => over(box, gesture, { left, tops, view, sheetAt, sheetOf: (place) => paper.sheetOf(place), pageOf, scaleOf: () => 1, most: 0 })} />
-  );
+    {enlarged && <Enlarged file={file} picture={enlarged} onClose={() => setEnlarged(null)} />}
+  </>);
 }
 
-const Stretch = memo(function Stretch({ paper, num, content, words, book, width, font, top, touched }: { paper: Paper; num: number; content: Page; words: Page['words']; book: Book; width: number; font: number; top: number; touched: Touched | null }) {
+const Stretch = memo(function Stretch({ file, onPicture, paper, num, content, words, book, width, font, top, touched }: { file: Blob; onPicture: (picture: Picture) => void; paper: Paper; num: number; content: Page; words: Page['words']; book: Book; width: number; font: number; top: number; touched: Touched | null }) {
   const el = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => { el.current!.replaceChildren(paint(content, paper.blocks[num]).el); }, [paper, num]); // the text of a book does not change while it is open
+  useLayoutEffect(() => { // the text of a book does not change while it is open
+    const block = paper.blocks[num];
+    const { el: painted } = paint(content, block);
+    el.current!.replaceChildren(painted);
+    const off = [...painted.querySelectorAll<HTMLElement>('[data-picture]')].map((box) => fill(box, file, block.pictures[Number(box.dataset.picture)]));
+    return () => off.forEach((f) => f());
+  }, [paper, num, file]);
+  /** A picture that was touched is shown alone. One in the middle of a line is as a letter. */
+  const enlarge = (e: MouseEvent) => {
+    const box = (e.target as HTMLElement).closest<HTMLElement>('[data-picture]');
+    const picture = box && box.dataset.missing === undefined ? paper.blocks[num].pictures[Number(box.dataset.picture)] : null;
+    if (!picture || picture.inline) return;
+    e.stopPropagation();
+    onPicture(picture);
+  };
   const shown = useMemo(() => ({ ...content, words }), [content, words]);
   return (
-    <div data-page={num + 1} data-chapter={content.page_num} className="absolute bg-white text-black" style={{ top, left: `max(8px, calc(50% - ${width / 2}px))`, width, height: paper.height(num) }}>
-      <div ref={el} style={{ fontSize: font }} />
+    <div data-page={num + 1} data-chapter={content.page_num} className="absolute bg-white text-black" style={{ top, left: `max(8px, calc(50% - ${width / 2}px))`, width, height: paper.height(num) + (paper.blocks[num].last ? 0 : 1) }}>{/* one more, or a line of the background is seen between two */}
+      <div ref={el} style={{ fontSize: font }} onClick={enlarge} />
       <Covers content={shown} book={book} scale={1} touched={touched} />
     </div>
   );

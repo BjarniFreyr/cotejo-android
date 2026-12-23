@@ -22,7 +22,7 @@ import { Change, Saved, Shelved, There, allBooks, allChanges, changeRequests, co
 import { PDFDocumentProxy, openPdf } from './pdf';
 
 /** `doc` is null in an EPUB, whose text comes in the package. */
-interface Opened { doc: PDFDocumentProxy | null; count: number; book: Book | null; changes: Change[]; there: There[]; requests: Request[]; shelved: Shelved; warning: string; bytesRead: () => number; ms: number }
+interface Opened { file: File; doc: PDFDocumentProxy | null; count: number; book: Book | null; changes: Change[]; there: There[]; requests: Request[]; shelved: Shelved; warning: string; bytesRead: () => number; ms: number }
 
 const mb = (bytes: number) => `${(bytes / 2 ** 20).toFixed(1).replace('.', ',')} MB`;
 /** The clipboard proper may be refused. */
@@ -58,7 +58,7 @@ async function openShelved(shelved: Shelved): Promise<Opened> {
     book && book.file.size !== file.size && (doc ? 'O PDF não é igual ao que o Stacks leu. As marcas podem estar fora do lugar.' : 'O EPUB não é igual ao que o Stacks leu. Os destaques podem sair do lugar no Zotero.'),
     lost > 0 && `Você mudou ${lost === 1 ? 'um destaque que não está' : `${lost} destaques que não estão`} mais neste pacote. O que você fez continua guardado, mas não aparece.`,
   ].filter(Boolean).join(' ');
-  return { doc, count: doc?.numPages ?? book!.contents.length, book, changes, there, requests, shelved, bytesRead, warning, ms: performance.now() - start };
+  return { file, doc, count: doc?.numPages ?? book!.contents.length, book, changes, there, requests, shelved, bytesRead, warning, ms: performance.now() - start };
 }
 
 function App() {
@@ -353,7 +353,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
       {opened.warning && <p className="error !my-0 !rounded-none">{opened.warning}</p>}
       {trouble && <p className="error !my-0 !rounded-none" role="alert">{trouble}</p>}
       <div className="flex-1 min-h-0 flex landscape:flex-row portrait:flex-col">
-        {!doc ? <Chapters book={book!} zoom={zoom} target={target} touched={touched} start={shelved.place} onPlace={(place) => later({ place })} onZoom={setZoom} onPlaceSeen={(page, from, to) => { setPage(page); setStretch([from, to]); }} onPrinted={setPrinted}
+        {!doc ? <Chapters file={opened.file} book={book!} zoom={zoom} target={target} touched={touched} start={shelved.place} onPlace={(place) => later({ place })} onZoom={setZoom} onPlaceSeen={(page, from, to) => { setPage(page); setStretch([from, to]); }} onPrinted={setPrinted}
           onDrawn={(n, ms) => { drawn.current.push({ page: n, ms }); }} onTouch={touchedAt} over={over} />
         : <Pages doc={doc} book={book} sizes={sizes} zoom={zoom} target={target} touched={touched} start={shelved.place} onPlace={(place) => later({ place })} onZoom={setZoom} onPage={setPage}
           onSize={(n, s) => setSizes((all) => (all[n - 1].width === s.width && all[n - 1].height === s.height ? all : all.with(n - 1, { ...s, label: '' })))}

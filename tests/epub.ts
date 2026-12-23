@@ -1,5 +1,6 @@
 // An invented EPUB: a file that has the look of one, as the reader takes the text from the package, and the package that Stacks would make of it.
 import { gzipSync } from 'bun';
+import { deflateRawSync, deflateSync } from 'node:zlib';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Point, wait } from './browser';
@@ -14,13 +15,51 @@ const LONG = [40, 12];
 const NOTE = (n: number) => `${n}. Rui Sá, Livro do mar (Rio: Editora, 1980), ${n}.`;
 export const TITLES = ['O cais', 'A terra', 'Notas'];
 
-export const epub = (extra = 0) => new TextEncoder().encode(`PK\x03\x04${'epub '.repeat(200)}${'x'.repeat(extra)}`);
+/** A picture of one colour. */
+function png(width: number, height: number, colour: [number, number, number]): Uint8Array {
+  const chunk = (kind: string, data: Uint8Array) => {
+    const body = Buffer.concat([Buffer.from(kind), data]);
+    const [length, crc] = [Buffer.alloc(4), Buffer.alloc(4)];
+    length.writeUInt32BE(data.length);
+    crc.writeUInt32BE(Bun.hash.crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const head = Buffer.alloc(13);
+  head.writeUInt32BE(width, 0);
+  head.writeUInt32BE(height, 4);
+  head.set([8, 2], 8);
+  const row = Buffer.from([0, ...Array.from({ length: width }, () => colour).flat()]);
+  return Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), chunk('IHDR', head), chunk('IDAT', deflateSync(Buffer.concat(Array(height).fill(row)))), chunk('IEND', Buffer.alloc(0))]);
+}
+const DRAWING = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="green"/></svg>');
+
+/** The two pictures of the book, as an EPUB has them: one compressed and one not. */
+const [FILE_, PLACES] = (() => {
+  const entries = [{ name: 'O/mapa.png', bytes: png(300, 200, [200, 30, 30]), compressed: true }, { name: 'O/letra.svg', bytes: DRAWING, compressed: false }];
+  let file = Buffer.alloc(0);
+  const places = entries.map(({ name, bytes, compressed }) => {
+    const data = compressed ? deflateRawSync(bytes) : bytes;
+    const head = Buffer.alloc(30);
+    head.writeUInt32LE(0x04034b50);
+    head.writeUInt16LE(compressed ? 8 : 0, 8);
+    head.writeUInt16LE(name.length, 26);
+    head.writeUInt16LE(4, 28); // with something extra, which is not always as long as what the list at the end of the file says
+    const start = file.length;
+    file = Buffer.concat([file, head, Buffer.from(name), Buffer.alloc(4), data]);
+    return [start, data.length, compressed] as [number, number, boolean];
+  });
+  return [file, places];
+})();
+export const epub = (extra = 0) => new Uint8Array(Buffer.concat([FILE_, Buffer.from('epub '.repeat(200) + 'x'.repeat(extra))]));
+const MAP = { width: 300, height: 200, type: 'image/png', data: PLACES[0] };
+const SIGN = { width: 40, height: 20, type: 'image/svg+xml', data: PLACES[1], inline: true };
 
 /** Highlights made in Zotero: what they say and the address, which may be of another edition of the file. */
 export interface Marked { key: string; text: string; cfi: string; sort: string; color?: string }
 
-/** Printed pages begin at every tenth paragraph: 11 to 14 in the first chapter, and 21 and 22 in the second. The last chapter, of the notes, has no addresses. */
-export function epubPack(size: number, { marks = [], title = 'An Invented EPUB', made = '2026-01-01T00:00:00Z' }: { marks?: Marked[]; title?: string; made?: string } = {}): Uint8Array {
+/** Printed pages begin at every tenth paragraph: 11 to 14 in the first chapter, and 21 and 22 in the second. The last chapter, of the notes, has no addresses.
+ * With `pictures`: a map before the third paragraph, a sign inside the fifth, five maps after the notes, and a page more, with only a map. */
+export function epubPack(size: number, { marks = [], title = 'An Invented EPUB', made = '2026-01-01T00:00:00Z', pictures = false }: { marks?: Marked[]; title?: string; made?: string; pictures?: boolean } = {}): Uint8Array {
   const notes: any[] = [];
   const pages = TITLES.map((title, i) => {
     const num = i + 1;
@@ -58,6 +97,12 @@ export function epubPack(size: number, { marks = [], title = 'An Invented EPUB',
     const start = page.text.indexOf(text);
     page.highlights.push({ id: i + 1, kind: 'highlight', color, comment: '', tags: [], text, start, end: start + text.length, key, embedded: false, label: '', sort, position: JSON.stringify(selector(cfi)) });
   });
+  if (pictures) {
+    const { text } = pages[0];
+    Object.assign(pages[0], { pictures: [{ ...MAP, at: text.indexOf('Parágrafo 3 do'), alt: 'Mapa do cais' }, { ...SIGN, at: text.indexOf(' Rui Sá.5') }] });
+    Object.assign(pages[2], { pictures: Array(5).fill({ ...MAP, at: pages[2].text.length }) });
+    pages.push({ ...pages[2], page_num: 4, printed_page: '', text: '', body: [0, 0], format: { title: 'Notas', marks: [], breaks: [] }, highlights: [], pictures: [{ ...MAP, at: 0 }] } as typeof pages[number]);
+  }
   const citations = notes.map((n) => {
     const { text } = pages[n.marker_page - 1];
     const start = text.lastIndexOf('\n', n.marker_start) + 1;

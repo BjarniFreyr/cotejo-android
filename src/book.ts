@@ -1,6 +1,7 @@
 import type { Citation, Note, OutlineEntry, PageContent } from './types';
 import type { Addresses } from './address';
 import { keyed } from './marks';
+import type { Picture } from './pictures';
 import type { Listed, Said } from './requests';
 import { boxesOf, highlightsAt, markerOf, onPage, whatIsAt, wordAt } from './text';
 
@@ -24,9 +25,9 @@ interface Layout {
   /** The numbers that call the notes, which are not part of what the text says. */
   markers: [start: number, end: number][];
 }
-/** `address` is of an EPUB: what gives the places of Zotero, or null where no highlight can be made. */
-export type Page = Omit<PageContent, 'highlights'> & { highlights: Mark[]; layout?: Layout; address?: Addresses | null };
-type PackedPage = { page_num: number; printed_page: string; text: string; highlights: Packed[]; words?: PageContent['words']; format?: PageContent['format']; address?: Addresses | null } & Partial<Layout>;
+/** `address` is of an EPUB: what gives the places of Zotero, or null where no highlight can be made; `pictures`, too, and not in the first packages. */
+export type Page = Omit<PageContent, 'highlights'> & { highlights: Mark[]; layout?: Layout; address?: Addresses | null; pictures?: Picture[] };
+type PackedPage = { page_num: number; printed_page: string; text: string; highlights: Packed[]; words?: PageContent['words']; format?: PageContent['format']; address?: Addresses | null; pictures?: Picture[] } & Partial<Layout>;
 
 /** What `backend/app/services/tablet.py` of Stacks writes. */
 interface Bundle {
@@ -78,7 +79,7 @@ export async function openBook(file: Blob): Promise<Book> {
     ...data,
     sizes: isEpub(data) ? [] : data.pages.map((p) => ({ width: p.width!, height: p.height!, label: p.printed_page })),
     contents: data.pages.map((p, i) => ({
-      page_num: p.page_num, text: p.text, words: p.words ?? [], highlights: highlights[i], format: p.format ?? null, address: p.address, notes: notes.get(p.page_num) ?? [],
+      page_num: p.page_num, text: p.text, words: p.words ?? [], highlights: highlights[i], format: p.format ?? null, address: p.address, pictures: p.pictures, notes: notes.get(p.page_num) ?? [],
       // A page that was only looked at, without a text of its own, has no matrix.
       layout: p.format || p.matrix?.length ? { width: p.width ?? 0, height: p.height ?? 0, printed_page: p.printed_page, matrix: p.matrix ?? [], body: p.body!, holes: p.holes!, markers: p.markers! } : undefined,
     })),

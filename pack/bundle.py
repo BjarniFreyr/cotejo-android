@@ -9,8 +9,8 @@ package has their keys and how they are in Zotero, and what `highlights._in_pdf`
 It also says what is wrong in the citations, by requests that Stacks carries out (`services/tablet_requests.py` there). For that, the package
 has the works that may be the one cited, and the requests that Stacks has already dealt with.
 
-An EPUB is text, and has no words with boxes: its pages, each a file of the book, say how the text is formatted and what gives the places of
-Zotero (`addresses.py`).
+An EPUB is text, and has no words with boxes: its pages, each a file of the book, say how the text is formatted, what gives the places of
+Zotero (`addresses.py`) and where the pictures are in the file (`pictures.py`).
 """
 
 import gzip
@@ -31,6 +31,7 @@ from app.services.llm_provider import get_settings
 from app.services.pages import load_pages
 
 import addresses
+import pictures
 
 FORMAT = 2  # raise it when the reader of the tablet could no longer open the file
 FORMAT_EPUB = 3  # apart, as the readers that know only PDF must refuse it, and the PDFs have nothing new
@@ -98,9 +99,11 @@ def bundle(conn: sqlite3.Connection, work_id: int) -> Dict[str, Any]:
                 }
                 on_page.setdefault(page.num, []).append({**about, **place})
 
+    figures = pictures.pictures(file, {p.num: p.text for p in pages}) if epub else {}
+
     def shown(p: Any) -> Dict[str, Any]:
         if epub:
-            return {"format": p.format, "address": addresses.table(file, p.num, p.text)}
+            return {**({"pictures": figures[p.num]} if p.num in figures else {}), "format": p.format, "address": addresses.table(file, p.num, p.text)}
         return {"width": p.width, "height": p.height, "words": [[w.start, w.end, w.x0, w.y0, w.x1, w.y1] for w in p.words], "matrix": p.matrix}
 
     return {
