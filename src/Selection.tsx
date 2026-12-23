@@ -7,6 +7,9 @@ const PRESS = 450; // ms: before Chrome's own long press, at 500
 const HANDLE = 44;
 const EDGE = 48; // how near the edge of the screen a selection scrolls the pages
 
+/** A hand that rests on the screen, and not a finger. */
+export const isPalm = (e: { pointerType: string; width: number; height: number }) => e.pointerType === 'touch' && Math.max(e.width, e.height) > 90;
+
 type Word = Page['words'][number];
 /** `sheet` is what of the pages the word is on: see `Geometry`. */
 interface Found { page: Page; word: Word; sheet: number }
@@ -66,13 +69,15 @@ const same = (a: Range | null, b: Range) => !!a && a.flat().join() === b.flat().
  * Choosing a passage with a finger or a pen, and the bar that says what to do with it. A highlight or a citation that was touched has the same
  * handles, and no bar: what can be done with it is in the side panel. It is drawn over the pages, inside what scrolls.
  */
-export function Selection({ box, gesture, geometry, color, selected, onMark, onAdjust, onCopy }: {
+export function Selection({ box, gesture, geometry, color, selected, onBegin, onMark, onAdjust, onCopy }: {
   box: RefObject<HTMLDivElement | null>;
   gesture: RefObject<Gesture | null>;
   geometry: Geometry;
   /** The last colour used, which underlining takes. */
   color: string;
   selected: Selected | null;
+  /** A passage is being chosen, or a handle moves. */
+  onBegin: () => void;
   onAdjust: (of: Selected, range: Range) => void;
   onMark: (range: Range, kind: Kind, color: string) => void;
   onCopy: (range: Range) => void;
@@ -115,8 +120,8 @@ export function Selection({ box, gesture, geometry, color, selected, onMark, onA
     return word && { page, word, sheet };
   };
 
-  const now = useRef({ find, choose, chosen, passage, selected, onAdjust, geometry });
-  now.current = { find, choose, chosen, passage, selected, onAdjust, geometry };
+  const now = useRef({ find, choose, chosen, passage, selected, onBegin, onAdjust, geometry });
+  now.current = { find, choose, chosen, passage, selected, onBegin, onAdjust, geometry };
 
   useEffect(() => { // not through React, whose listeners cannot stop the browser from scrolling
     const el = box.current!;
@@ -159,6 +164,7 @@ export function Selection({ box, gesture, geometry, color, selected, onMark, onA
       g.on = true;
       el.setPointerCapture(g.id); // the page under the finger may leave while the others scroll
       setMoving(true);
+      now.current.onBegin();
       frame = requestAnimationFrame(scroll);
     };
 
@@ -176,7 +182,7 @@ export function Selection({ box, gesture, geometry, color, selected, onMark, onA
       endedAt = -Infinity;
       if (e.button > 0 || target.closest('[data-bar]')) return;
       ignored = !pen && (!!gesture.current?.pen || performance.now() - penSeen < 400);
-      palm = !pen && Math.max(e.width, e.height) > 90;
+      palm = isPalm(e);
       if (ignored) return;
       if (!pen && gesture.current) { // a second finger: it is a pinch, unless the first one is already selecting
         if (!gesture.current.on) drop();

@@ -11,20 +11,40 @@ export function Path({ path }: { path: string }) {
   return <span className="min-w-0 break-words">{path !== name && <span className="text-muted">{path.slice(0, -name.length).split('/').join(' › ')}</span>}{name}</span>;
 }
 
-/** The codes of a highlight, each with what takes it off, and the button that opens the list. */
+const QUICK = 4; // codes to put with one touch, without the list
+/** The codes among the tags of a highlight, each once: one put by hand and by a program comes twice. */
+const ownOf = (tags: string[]) => [...new Set(tags.filter(isCode))];
+
+/**
+ * The codes of a highlight, each with what takes it off; the last ones used that it did not have, to put with a touch; and the button that opens the
+ * list. Those last ones stay where they are while the highlight is open, also once they are put, so that nothing moves under the finger and no code
+ * is there twice. They are in the order of the list, which changes less than that of use.
+ */
 export function MarkCodes({ mark, tags, coding }: { mark: string; tags: string[]; coding: Coding }) {
   const [open, setOpen] = useState(false);
-  const own = [...new Set(tags.filter(isCode))]; // one put by hand and by a program comes twice
+  const own = ownOf(tags);
+  const applied = own.map(keyOf);
+  const [last] = useState(() => coding.recent.filter((key) => !applied.includes(key) && coding.codes.some((c) => c.key === key)).slice(0, QUICK));
+  const quick = coding.codes.filter((c) => last.includes(c.key));
   return (
     <div className="flex flex-wrap gap-2" role="group" aria-label="Códigos do destaque">
-      {own.map((tag) => (
+      {own.filter((tag) => !quick.some((c) => c.key === keyOf(tag))).map((tag) => (
         <span key={tag} data-code={keyOf(tag)} className="inline-flex items-center gap-2 max-w-full bg-raised border border-line rounded pl-2.5 text-sm">
           <Dot color={coding.codes.find((c) => c.key === keyOf(tag))?.color} /><Path path={pathOf(tag)} />
           <button className="w-10 h-10 shrink-0 text-lg text-muted" aria-label={`Tirar ${pathOf(tag)}`} onClick={() => coding.onCode(mark, tag, false)}>×</button>
         </span>
       ))}
-      <button className="btn !py-2.5 !text-sm" onClick={() => setOpen(true)}>{own.length ? 'Códigos…' : 'Pôr códigos…'}</button>
-      {open && <Picker mark={mark} own={own} coding={coding} onClose={() => setOpen(false)} />}
+      {quick.map((c) => {
+        const on = applied.includes(c.key);
+        return (
+          <button key={c.key} data-quick={c.key} data-code={on ? c.key : undefined} aria-label={`Pôr ${c.path}`} aria-pressed={on} onClick={() => coding.onCode(mark, c.tag, !on)}
+            className={`min-h-11 max-w-full inline-flex items-center gap-2 border rounded px-2.5 py-1 text-sm text-left ${on ? 'bg-raised border-accent' : 'border-dashed border-muted'}`}>
+            <Dot color={c.color} /><Path path={c.path} /><span className={`w-3 shrink-0 text-center ${on ? 'text-accent' : 'text-muted'}`} aria-hidden>{on ? '✓' : '+'}</span>
+          </button>
+        );
+      })}
+      <button className="btn min-h-11 !text-sm" onClick={() => setOpen(true)}>{own.length ? 'Códigos…' : 'Pôr códigos…'}</button>
+      {open && <Picker mark={mark} tags={tags} coding={coding} onClose={() => setOpen(false)} />}
     </div>
   );
 }
@@ -44,9 +64,10 @@ function useRoom() {
 let lastOpen: Set<string> = new Set();
 
 /** Puts codes on a highlight and takes them off, one touch each, and stays until it is closed. It begins at the top, where the keyboard does not reach. */
-function Picker({ mark, own, coding: { codes, recent, hidden, onCode }, onClose }: { mark: string; own: string[]; coding: Coding; onClose: () => void }) {
+export function Picker({ mark, tags, coding: { codes, recent, hidden, onCode }, onClose }: { mark: string; tags: string[]; coding: Coding; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [said, setSaid] = useState('');
+  const own = ownOf(tags);
   const applied = own.map(keyOf);
   const [branches, setBranches] = useState(() => new Set([...lastOpen, ...applied.flatMap(above)]));
   const [memo, setMemo] = useState('');
