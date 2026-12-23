@@ -2,7 +2,7 @@ import { beforeEach, expect, test } from 'bun:test';
 import { idOf } from '../src/store';
 import { pack, pdf } from './book';
 import { enter, files, koofr, leave, start, still } from './koofr';
-import { add, address, at, b, fine, folder, go, library, press, settled, text } from './setup';
+import { add, address, agree, at, b, fine, folder, go, library, press, settled, text } from './setup';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -49,6 +49,7 @@ test('a book comes without a cable, in parts, also when the internet fails on th
   await still();
   expect(koofr.told.times).toBe(times + 1);
   await press('Excluir A Large Book');
+  await agree();
   await b.until('the news', () => koofr.told.books.length === 1);
   expect(koofr.told.times).toBe(times + 2);
   fine();
@@ -117,8 +118,8 @@ test('all come at once, a book of another library is refused, and leaving forget
   expect(await text()).toContain('está ligado a outro PDF do Zotero');
   expect((await kept()).length).toBe(4);
   await press('Sair do Koofr');
+  expect(await agree()).toContain('A senha é apagada deste tablet');
   await still();
-  expect(b.dialogs.at(-1)?.message).toContain('A senha é apagada deste tablet');
   expect(await b.run('new Promise((r) => { indexedDB.open("stacks-leitor").onsuccess = (e) => { const q = e.target.result.transaction("settings").objectStore("settings").get("koofr"); q.onsuccess = () => r(q.result === undefined); }; })')).toBe(true);
   expect(await b.run('!!document.querySelector("[aria-label=\'E-mail do Koofr\']")')).toBe(true);
   fine();

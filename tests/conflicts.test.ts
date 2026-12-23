@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from 'bun:test';
-import { at, b, fine, library, press, text } from './setup';
+import { agree, at, b, fine, library, press, text } from './setup';
 import { RED, YELLOW, addPack, connectTo, inTheComputer, mark, marks, only, open, panel, read, still, syncNow, write, zotero } from './zotero';
 
 beforeEach(async () => {
@@ -111,9 +111,11 @@ test('what Zotero refuses is said, with the reason, and a key that only reads se
   await syncNow();
   expect(await text()).toContain('O Zotero recusou esta mudança: Annotation position is too long');
   await press('Deixar como está lá');
+  expect(await agree()).toContain('se perde');
   await b.until('it to go back', async () => (await marks(YELLOW)) === 1);
   zotero.answer = real;
   await press('Desconectar');
+  expect(await agree()).toContain('A chave é apagada deste tablet');
   zotero.writes = false;
   await b.until('the form', () => b.run('!!document.querySelector("[aria-label^=Chave]")'));
   await connectTo(false);

@@ -10,6 +10,8 @@
   --font-sans: system-ui, sans-serif;
 }
 
+@keyframes late { from { opacity: 0; } }
+
 @layer base {
   :root { color-scheme: dark; overscroll-behavior: none; }
   body { @apply bg-page text-[#e8ecf3] font-sans text-sm; }
@@ -37,6 +39,9 @@
   .label { @apply block text-xs text-muted mb-1; }
   .quote { font-family: Georgia, serif; @apply text-[15px] leading-relaxed; }
   .error { @apply border border-[#7f2d2d] bg-[#2a1416] text-[#ffb4b4] rounded px-3 py-2 text-sm my-2; }
+  .tag { @apply inline-block border border-line rounded px-1.5 text-xs leading-5 whitespace-nowrap; }
+  /* What usually ends before it would be read is not shown. */
+  .late { animation: late 1ms 700ms backwards; }
   .sheet { background: var(--paper); color: var(--ink); }
   .cover { mix-blend-mode: var(--over); }
   /* A page of a PDF was drawn on white. Multiplied by the paper, its white is the paper and its black is black; turned over, and added to the paper, its white is the paper and its black is light. */

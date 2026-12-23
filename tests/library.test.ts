@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pack } from './book';
-import { add, address, at, b, fine, folder, go, handle, library, press, quote, settled, text } from './setup';
+import { add, address, agree, at, b, fine, folder, go, handle, library, press, quote, settled, text } from './setup';
 
 const RED = 'rgb(255, 102, 102)';
 const YELLOW = 'rgb(255, 212, 0)';
@@ -80,7 +80,10 @@ test('the highlights survive the book being deleted, and all being lost when the
   await b.until('what it says', async () => (await text()).includes('nada mudou desde então'));
 
   await press('Excluir An Invented Book');
-  expect(b.dialogs.map((d) => d.message)).toEqual([expect.stringContaining('1 destaque feito aqui continua guardado')]);
+  expect(await agree(false)).toContain('1 destaque feito aqui continua guardado');
+  expect(await text()).toContain('An Invented Book');
+  await press('Excluir An Invented Book');
+  await agree();
   await b.until('the book to go', async () => !(await text()).includes('An Invented Book ') && (await text()).includes('Escolha o PDF'));
   expect(await b.run<number>('navigator.storage.getDirectory().then((d) => d.getDirectoryHandle("stacks-leitor")).then(async (d) => { let n = 0; for await (const _ of d.keys()) n++; return n; })')).toBe(0);
   await add('book.pdf', 'book.stacks');

@@ -46,6 +46,18 @@ export async function shut() {
   await b.tap({ x: 20, y: 560 });
   await b.until('the box to close', () => b.run('!document.querySelector("dialog")'));
 }
+/** Says yes to what is asked, or no, and gives what the question said. */
+export async function agree(yes = true) {
+  const { said, x, y } = await b.until('the question', () => b.run<{ said: string; x: number; y: number } | null>(`(() => {
+    const e = document.querySelector('dialog [data-yes]');
+    if (!e) return null;
+    const r = (${yes} ? e : e.previousElementSibling).getBoundingClientRect();
+    return { said: e.closest('dialog').innerText, x: r.x + r.width / 2, y: r.y + r.height / 2 };
+  })()`));
+  await b.tap({ x, y });
+  await b.until('the question to go', () => b.run('!document.querySelector("dialog")'));
+  return said;
+}
 export const css = (selector: string, name: string) => b.run<string>(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).${name}`);
 export const header = () => b.run<boolean>('!!document.querySelector("header")');
 export const panel = () => b.run<boolean>('!!document.querySelector("aside")');

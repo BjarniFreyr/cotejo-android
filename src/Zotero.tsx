@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
+import { useConfirm } from './Confirm';
+import { useOnline } from './Connection';
 import { said } from './Library';
 import { UNITS, merge } from './states';
-import { Account, Change, Saved, Shelved, allBooks, allChanges, canGo, decide, isWaiting, setSetting, setting } from './store';
+import { Account, Change, Saved, Shelved, allBooks, allChanges, decide, isStuck, isWaiting, setSetting, setting } from './store';
 import { connect, sync, syncSoon, tell, useSync } from './sync';
 
 const when = (at: string) => new Date(at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
-export const isStuck = (c: Change) => canGo(c) && !isWaiting(c);
 
 const settle = async (c: Change, what: Parameters<typeof decide>[1]) => { await decide(c, what); tell(c.book); syncSoon(); };
 
@@ -29,6 +30,11 @@ function Version({ title, state, other, button, onChoose }: { title: string; sta
 export function Stuck({ change: c, title }: { change: Change; title?: string }) {
   const [problem, setProblem] = useState('');
   const go = (what: Parameters<typeof decide>[1]) => settle(c, what).catch((e) => setProblem(said(e)));
+  const [box, confirm] = useConfirm();
+  const drop = async () => {
+    if (await confirm(c.was ? { title: 'Deixar o destaque como está no Zotero?', said: ['O que você mudou nele aqui se perde.'], yes: 'Deixar como está lá', danger: true }
+      : { title: 'Excluir este destaque?', said: ['Ele só existe neste tablet.'], yes: 'Excluir', danger: true })) go('drop');
+  };
   const theirs = c.theirs ?? null;
   const units = c.now && theirs ? merge(c.was ?? theirs, c.now, theirs)[1].map((u) => UNITS[u]) : [];
   return (
@@ -49,11 +55,12 @@ export function Stuck({ change: c, title }: { change: Change; title?: string }) 
           <p className="break-words">O Zotero recusou esta mudança: {c.problem}</p>
           <div className="flex flex-wrap gap-2">
             <button className="btn !py-2.5 !text-sm" onClick={() => go('again')}>Tentar de novo</button>
-            <button className="btn btn-danger !py-2.5 !text-sm" onClick={() => confirm(c.was ? 'Deixar o destaque como está no Zotero?' : 'Este destaque só existe neste tablet. Excluir?') && go('drop')}>{c.was ? 'Deixar como está lá' : 'Excluir o destaque'}</button>
+            <button className="btn btn-danger !py-2.5 !text-sm" onClick={drop}>{c.was ? 'Deixar como está lá' : 'Excluir o destaque'}</button>
           </div>
         </>
       )}
       {problem && <p className="error" role="alert">{problem}</p>}
+      {box}
     </section>
   );
 }
@@ -63,6 +70,8 @@ interface Kept { account: Account | undefined; changes: Change[]; books: Shelved
 /** The account, what waits to be sent, and what the user has to choose. In the library, of every book; in the reader, of the one that is open. */
 export function Zotero({ book }: { book?: string }) {
   const status = useSync();
+  const online = useOnline();
+  const [box, confirm] = useConfirm();
   const [kept, setKept] = useState<Kept | null>(null);
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
@@ -79,7 +88,7 @@ export function Zotero({ book }: { book?: string }) {
   const run = async (what: () => Promise<unknown>) => {
     setBusy(true);
     setProblem('');
-    try { await what(); await load(); } catch (e) { setProblem(said(e)); }
+    try { await what(); tell(''); await load(); } catch (e) { setProblem(said(e)); }
     setBusy(false);
   };
   const waiting = changes.filter(isWaiting);
@@ -89,10 +98,17 @@ export function Zotero({ book }: { book?: string }) {
   const missing = books.filter((b) => b.attachment && b.zotero?.missing);
   const last = books.map((b) => b.zotero?.at ?? '').sort().at(-1);
   const names = (list: Shelved[]) => list.map((b) => `“${b.title}”`).join(', ');
-  const send = (sending: boolean) => {
-    const many = waiting.length === 1 ? 'Há 1 mudança esperando' : `Há ${waiting.length} mudanças esperando`;
-    if (sending && !confirm(`Gravar na biblioteca de “${account!.name}” o que você destacar aqui?${waiting.length ? ` ${many}.` : ''}`)) return;
+  const send = async (sending: boolean) => {
+    if (sending && !(await confirm({
+      title: 'Enviar ao Zotero?', yes: 'Enviar',
+      said: [`O que você destacar aqui é gravado na biblioteca de “${account!.name}”.`, ...(waiting.length ? [waiting.length === 1 ? 'Há 1 mudança esperando.' : `Há ${waiting.length} mudanças esperando.`] : [])],
+    }))) return;
     run(async () => { await setSetting('account', { ...account!, sending }); if (sending) sync(true).catch(() => {}); });
+  };
+
+  const leave = async () => {
+    const left = waiting.length === 1 ? '1 mudança ainda não foi enviada, e espera aqui até você conectar de novo.' : `${waiting.length} mudanças ainda não foram enviadas, e esperam aqui até você conectar de novo.`;
+    if (await confirm({ title: 'Desconectar a conta?', said: ['A chave é apagada deste tablet. Os destaques ficam.', ...(waiting.length ? [left] : [])], yes: 'Desconectar', danger: true })) run(() => setSetting('account', undefined));
   };
 
   return (
@@ -115,10 +131,11 @@ export function Zotero({ book }: { book?: string }) {
               <span>Enviar ao Zotero o que eu destacar aqui</span>
             </label>
           ) : <p className="text-muted">Esta chave só lê: os destaques vêm do Zotero, e os daqui não vão para lá.</p>}
-          {status.trouble && <p className="error" role="alert">{status.trouble}</p>}
+          {!online ? <p className="text-muted" data-offline>Sem internet. O que você fizer fica guardado aqui, e a sincronização continua sozinha quando ela voltar.</p>
+            : status.trouble && <p className="error" role="alert">{status.trouble}</p>}
           <div className="flex flex-wrap gap-2">
             <button className="btn btn-primary" disabled={busy || status.busy} onClick={() => { sync(true).catch((e) => setProblem(said(e))); }}>{status.busy ? 'Sincronizando…' : 'Sincronizar agora'}</button>
-            <button className="btn" disabled={busy || status.busy} onClick={() => confirm('Desconectar a conta? A chave é apagada deste tablet. Os destaques ficam.') && run(() => setSetting('account', undefined))}>Desconectar</button>
+            <button className="btn" disabled={busy || status.busy} onClick={leave}>Desconectar</button>
           </div>
           {hidden && <p>As cores e os memos dos códigos não vieram: esta chave não lê notas. Em <b className="select-text">zotero.org/settings/keys</b>, edite a chave, marque “Allow notes access” e sincronize de novo aqui.</p>}
           {missing.length > 0 && <p>{names(missing)}: o PDF não está na biblioteca desta conta. Se é a conta certa, sincronize o Zotero do computador.</p>}
@@ -128,6 +145,7 @@ export function Zotero({ book }: { book?: string }) {
       )}
       {problem && <p className="error" role="alert">{problem}</p>}
       {stuck.map((c) => <Stuck key={`${c.book}/${c.key}`} change={c} title={book ? undefined : books.find((b) => b.id === c.book)?.title ?? 'Livro que não está mais aqui'} />)}
+      {box}
     </section>
   );
 }

@@ -30,7 +30,7 @@ function useAsked<K extends 'search' | 'marks' | 'cited'>(kept: RefObject<Kept>,
 
 const PAUSE = 200; // milliseconds without writing
 /** What is written is searched after a pause, or at once with the key of the keyboard, which then leaves the screen. */
-function Field({ name, value, onSay, fresh }: { name: string; value: string; onSay: (said: string) => void; /** Takes the focus if this is on, and turns it off. */ fresh?: RefObject<Kept> }) {
+export function Field({ name, value, onSay, fresh }: { name: string; value: string; onSay: (said: string) => void; /** Takes the focus if this is on, and turns it off. */ fresh?: RefObject<Kept> }) {
   const [typed, setTyped] = useState(value);
   const input = useRef<HTMLInputElement>(null);
   const waiting = useRef({ timer: 0, say: () => {} });

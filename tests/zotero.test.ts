@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'bun:test';
 import { inZotero } from './book';
 import { wait } from './browser';
-import { add, at, b, fine, go, address, library, press, quote, settled, text } from './setup';
+import { add, agree, at, b, fine, go, address, library, press, quote, settled, text } from './setup';
 import { ATTACHMENT, BLUE, KEY, RED, YELLOW, addPack, connectTo, inTheComputer, mark, marks, only, open, panel, read, still, syncNow, write, zotero } from './zotero';
 
 beforeEach(async () => {
@@ -20,7 +20,13 @@ test('a highlight made here goes to where Zotero would put it, only after the us
   expect(await text()).toContain('1 mudança espera o envio');
   expect(zotero.posts()).toEqual([]);
   await b.run('document.querySelector("input[type=checkbox]").click()');
-  expect(b.dialogs.at(-1)?.message).toContain('“leitora de teste”');
+  await agree(false);
+  expect(await b.run('document.querySelector("input[type=checkbox]").checked')).toBe(false);
+  expect(zotero.posts()).toEqual([]);
+  await b.run('document.querySelector("input[type=checkbox]").click()');
+  const said = await agree();
+  expect(said).toContain('“leitora de teste”');
+  expect(said).toContain('Há 1 mudança esperando.');
   await b.until('it to arrive', () => zotero.items.size);
   await still();
   const made = only();

@@ -5,6 +5,7 @@ import { pageLabel } from './types';
 import { Range, beginningOf, citedKey, passageOf, wordAt } from './text';
 import { Book, Mark, Page, Touched, isEpub, linkAt, openBook, touch } from './book';
 import { Codebook, codesOf, isCode, keyOf, withCode, withoutCode } from './codes';
+import { Connection } from './Connection';
 import { Correct } from './Correct';
 import { Coding, MarkCodes, Picker } from './Picker';
 import { sendSoon, startAsking } from './koofr';
@@ -20,10 +21,11 @@ import { Toast } from './Toast';
 import { LARGEST, SMALLEST, Theme, View } from './View';
 import { watchVersions } from './pwa';
 import { finder } from './search';
+import { readUntil } from './shelf';
 import { merge, nextChange } from './states';
 import { nowReading, startSync, syncSoon, watch } from './sync';
-import { Stuck, Zotero, isStuck } from './Zotero';
-import { Change, Saved, Shelved, There, allBooks, allChanges, changeRequests, complete, fileOf, forgetAnswered, isWaiting, keepMark, kept, setSetting, setting, updateBook } from './store';
+import { Stuck, Zotero } from './Zotero';
+import { Change, Saved, Shelved, There, allBooks, allChanges, changeRequests, complete, fileOf, forgetAnswered, isStuck, isWaiting, keepMark, kept, setSetting, setting, updateBook } from './store';
 import { PDFDocumentProxy, openPdf } from './pdf';
 
 /** `doc` is null in an EPUB, whose text comes in the package. */
@@ -398,7 +400,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   const keepPlace = () => {
     clearTimeout(reading.current.timer);
     const { place, zoom } = reading.current;
-    updateBook(shelved.id, { place, zoom }).catch(() => {});
+    updateBook(shelved.id, { place, zoom, ...(epub && place && { read: readUntil(place, pages.map((p) => p.text.length)) }) }).catch(() => {});
   };
   const later = (what: Partial<Pick<Shelved, 'place' | 'zoom'>>) => {
     clearTimeout(reading.current.timer);
@@ -425,7 +427,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
         <button className="btn tabular-nums" onClick={() => { left.current = false; setBox('goto'); }}>{label ? `p. ${label}` : epub ? 'Parte' : 'PDF'} · {page}/{count}</button>
         {book && <button className="btn" aria-label="Buscar no livro" aria-pressed={side === 'search'} onClick={showSearch}><svg className="w-5 h-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="8.5" cy="8.5" r="5.5" /><path d="M13 13l4.5 4.5" /></svg></button>}
         {book && <button className="btn" aria-pressed={side === 'lists'} onClick={() => show('lists')}>Painel</button>}
-        {book && <button className="btn" aria-pressed={side === 'zotero'} onClick={() => show('zotero')}>Zotero{waiting > 0 && ` · ${waiting}`}{stuck > 0 && <span className="text-[#ffb4b4]"> · {stuck} para escolher</span>}</button>}
+        {book && <button className="btn relative" aria-pressed={side === 'zotero'} onClick={() => show('zotero')}>Zotero{waiting > 0 && ` · ${waiting}`}{stuck > 0 && <span className="text-[#ffb4b4]"> · {stuck} para escolher</span>}<Connection small /></button>}
         <button className="btn" aria-label="Aparência" aria-haspopup="dialog" onClick={() => setBox('view')}>Aa</button>
       </header>}
       {opened.warning && <p className="error !my-0 !rounded-none">{opened.warning}</p>}

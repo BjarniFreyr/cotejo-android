@@ -47,9 +47,9 @@ export function fold(text: string, skip: [start: number, end: number][] = []): F
   }
   return { text: folded, at };
 }
-const plain = (text: string) => fold(text).text.trim();
+export const plain = (text: string) => fold(text).text.trim();
 /** Whether a text, as `plain` gives it, has all the words of what was asked. */
-const hasAll = (text: string, asked: string) => asked.split(' ').every((word) => text.includes(word));
+export const hasAll = (text: string, asked: string) => asked.split(' ').every((word) => text.includes(word));
 
 // --------------------------------------------------------------------------- the text of the book
 

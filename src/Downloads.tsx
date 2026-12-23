@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react';
+import { useConfirm } from './Confirm';
+import { useOnline } from './Connection';
 import { Koofr, Waiting, account, connect, sendRequests, tell, waiting } from './koofr';
 import { said } from './Library';
 import { Shelved, setSetting } from './store';
@@ -11,12 +13,13 @@ export const newer = (there: Waiting[], here: Shelved[]) => there.flatMap((w) =>
 export type Wanted = ReturnType<typeof newer>[number];
 
 /** The books that the computer left in Koofr. It is looked at when the library opens, and when the user asks. */
-export function Downloads({ books, busy, mb, onDownload }: { books: Shelved[]; busy: boolean; mb: (bytes: number) => string; onDownload: (from: Koofr, wanted: Wanted[]) => void }) {
+export function Downloads({ books, there, onThere, busy, mb, onDownload }: { books: Shelved[]; /** What is in Koofr, or null if it was not asked yet. */ there: Waiting[] | null; onThere: (there: Waiting[] | null) => void; busy: boolean; mb: (bytes: number) => string; onDownload: (from: Koofr, wanted: Wanted[]) => void }) {
   const [who, setWho] = useState<Koofr | null | undefined>();
-  const [there, setThere] = useState<Waiting[] | null>(null);
   const [typed, setTyped] = useState({ user: '', password: '' });
   const [asking, setAsking] = useState(false);
   const [problem, setProblem] = useState('');
+  const online = useOnline();
+  const [box, confirm] = useConfirm();
 
   const run = async (what: () => Promise<unknown>) => {
     setAsking(true);
@@ -24,14 +27,18 @@ export function Downloads({ books, busy, mb, onDownload }: { books: Shelved[]; b
     try { await what(); } catch (e) { setProblem(said(e)); }
     setAsking(false);
   };
-  const look = async (from: Koofr) => { sendRequests().catch(() => {}); setThere(await waiting(from)); };
+  const look = async (from: Koofr) => { sendRequests().catch(() => {}); onThere(await waiting(from)); };
   useEffect(() => { run(async () => { const known = await account(); setWho(known ?? null); if (known) await look(known); }); }, []);
+  useEffect(() => { if (online && who && !there) run(() => look(who)); }, [online]); // it was opened without internet, which came back
   // Also after a book came or went. Without internet it goes another time, and `look` has already said so.
   useEffect(() => { if (who && there) tell(who, books, false).catch(() => {}); }, [who, there, books]);
   if (who === undefined) return null;
 
   const found = newer(there ?? [], books);
   const size = (w: Wanted) => w.package.size + (w.whole ? w.pdf.size : 0);
+  const leave = async () => {
+    if (await confirm({ title: 'Sair do Koofr?', said: ['A senha é apagada deste tablet. Os livros ficam.'], yes: 'Sair do Koofr', danger: true })) run(async () => { await setSetting('koofr', undefined); await sendRequests(); setWho(null); onThere(null); });
+  };
   return (
     <section className="card p-3 space-y-3 text-sm" aria-label="Koofr">
       <h2 className="title">Livros no Koofr</h2>
@@ -60,11 +67,12 @@ export function Downloads({ books, busy, mb, onDownload }: { books: Shelved[]; b
           <div className="flex flex-wrap gap-2">
             {found.length > 1 && <button className="btn btn-primary" disabled={busy || asking} onClick={() => onDownload(who, found)}>Baixar tudo · {mb(found.reduce((n, w) => n + size(w), 0))}</button>}
             <button className="btn" disabled={busy || asking} onClick={() => run(async () => { await look(who); await tell(who, books, true); })}>{asking ? 'Procurando…' : 'Procurar de novo'}</button>
-            <button className="btn" disabled={busy || asking} onClick={() => confirm('Sair do Koofr? A senha é apagada deste tablet. Os livros ficam.') && run(async () => { await setSetting('koofr', undefined); await sendRequests(); setWho(null); setThere(null); })}>Sair do Koofr</button>
+            <button className="btn" disabled={busy || asking} onClick={leave}>Sair do Koofr</button>
           </div>
         </>
       )}
-      {problem && <p className="error" role="alert">{problem}</p>}
+      {!online ? <p className="text-muted" data-offline>Sem internet. {!who ? 'Para entrar no Koofr, espere ela voltar.' : there ? 'Para baixar, espere ela voltar.' : 'A lista do Koofr aparece quando ela voltar.'}</p> : problem && <p className="error" role="alert">{problem}</p>}
+      {box}
     </section>
   );
 }

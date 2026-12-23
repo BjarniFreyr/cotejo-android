@@ -3,6 +3,7 @@ import type { Codebook } from './codes';
 import type { Koofr } from './koofr';
 import { Change, Saved, There, chosen, nextChange, plan, settled } from './states';
 import type { Request } from './requests';
+import type { Order } from './shelf';
 import type { Theme } from './View';
 import { newKey, ofZotero } from './marks';
 
@@ -27,6 +28,8 @@ export interface Shelved {
   opened: string;
   /** Where the reading stopped: the page, from 0, and how far down it, from 0 to 1. In an EPUB, how far in the text of the chapter. */
   place: { page: number; part: number } | null;
+  /** Of an EPUB, how much of its whole text is before that, from 0 to 1. */
+  read?: number;
   zoom: number;
   /** The key of the PDF in Zotero, which came with the package; empty if it is not there, and missing if the package is of `FORMAT` 1. */
   attachment?: string;
@@ -126,6 +129,8 @@ export const complete = (book: string, done: Map<string, Change>) => together(as
 /** Whether a change has all that Zotero needs. One made with a package of `FORMAT` 1 waits for a new one. */
 export const canGo = (c: Change) => ofZotero(c.key) && (!c.now || !!c.now.position);
 export const isWaiting = (c: Change) => canGo(c) && c.theirs === undefined && !c.problem;
+/** It did not go, and only the user can say what to do. */
+export const isStuck = (c: Change) => canGo(c) && !isWaiting(c);
 
 /** What Zotero has of a book, just read. */
 export const keepThere = (book: string, there: There[]) => write('zotero', (s) => { s.delete(ofBook(book)); there.forEach((t) => s.put(t)); });
@@ -201,8 +206,8 @@ export async function leaving(): Promise<Request[]> {
 /** What Stacks has dealt with is in the package, as it was left there, and is not asked any more. */
 export const forgetAnswered = (book: string, ids: string[] = []) => changeRequests(book, (old) => old.filter((r) => !ids.includes(r.id)));
 
-/** `reading` is the book that is open, `copied` when the last safety copy was made, `recent` the keys of the last codes used, `told` the last list of books that went to Koofr, `asked` the last requests, and `theme` the paper that books are read on. */
-interface Settings { reading: string; copied: string; account: Account; codebook: Codebook; recent: string[]; koofr: Koofr; told: string; asked: string; theme: Theme }
+/** `reading` is the book that is open, `copied` when the last safety copy was made, `recent` the keys of the last codes used, `told` the last list of books that went to Koofr, `asked` the last requests, `theme` the paper that books are read on, and `order` that of the books in the library. */
+interface Settings { reading: string; copied: string; account: Account; codebook: Codebook; recent: string[]; koofr: Koofr; told: string; asked: string; theme: Theme; order: Order }
 export const setting = <K extends keyof Settings>(name: K) => read<Settings[K] | undefined>('settings', (s) => s.get(name));
 export const setSetting = <K extends keyof Settings>(name: K, value: Settings[K] | undefined) => write('settings', (s) => { if (value === undefined) s.delete(name); else s.put(value, name); });
 

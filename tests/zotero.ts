@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { codebook, inZotero, pack } from './book';
 import { wait } from './browser';
-import { add, at, b, folder, press, settled, text } from './setup';
+import { add, agree, at, b, folder, press, settled, text } from './setup';
 
 export const KEY = 'aTestKey0123456789abcdef';
 export const ATTACHMENT = 'ATTACH22';
@@ -119,7 +119,7 @@ export const connectTo = async (sending = true) => {
   await b.send('Input.insertText', { text: zotero.key });
   await press('Conectar');
   await b.until('the account', async () => (await text()).includes('leitora de teste'));
-  if (sending) await b.run('document.querySelector("input[type=checkbox]").click()');
+  if (sending) { await b.run('document.querySelector("input[type=checkbox]").click()'); await agree(); }
   await still();
 };
 /** Until there is nothing going on with Zotero. */
