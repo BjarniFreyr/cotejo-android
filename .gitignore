@@ -12,3 +12,5 @@ arquivo/
 # What `bun run pack` makes.
 livros/
 __pycache__/
+# A Zotero and a Stacks apart, to try what goes to zotero.org.
+teste/
