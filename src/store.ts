@@ -168,8 +168,8 @@ export const decide = ({ book, key }: Change, what: 'mine' | 'theirs' | 'again' 
   if (next) changes.put(next);
 });
 
-/** `reading` is the book that is open, `copied` when the last safety copy was made, and `recent` the keys of the last codes used. */
-interface Settings { reading: string; copied: string; account: Account; codebook: Codebook; recent: string[]; koofr: Koofr }
+/** `reading` is the book that is open, `copied` when the last safety copy was made, `recent` the keys of the last codes used, and `told` the last list of books that went to Koofr. */
+interface Settings { reading: string; copied: string; account: Account; codebook: Codebook; recent: string[]; koofr: Koofr; told: string }
 export const setting = <K extends keyof Settings>(name: K) => read<Settings[K] | undefined>('settings', (s) => s.get(name));
 export const setSetting = <K extends keyof Settings>(name: K, value: Settings[K] | undefined) => write('settings', (s) => { if (value === undefined) s.delete(name); else s.put(value, name); });
 

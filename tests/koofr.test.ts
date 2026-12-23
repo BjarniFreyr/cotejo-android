@@ -12,21 +12,24 @@ const [USER, PASSWORD] = ['leitora@exemplo.org', 'senha de aplicação'];
 const FOLDER = '/Leitor do Stacks/';
 const files = new Map<string, Uint8Array>();
 let asked: { url: string; range?: string }[] = [];
+/** What the tablet said that it has, the last time and how many times. */
+let told: { times: number; books: { id: string; title: string; attachment: string; size: number; made: string }[] } = { times: 0, books: [] };
 /** Does something in the middle: gives false for the answer to be lost, or a number to answer with that error. */
 let before: (name: string, range?: string) => boolean | number | void = () => {};
 
 beforeEach(async () => {
   files.clear();
   asked = [];
+  told = { times: 0, books: [] };
   before = () => {};
   await b.send('Fetch.enable', { patterns: [{ urlPattern: 'https://app.koofr.net/*' }] });
-  b.on('Fetch.requestPaused', async ({ requestId, request }) => {
+  b.on('Fetch.requestPaused', async ({ requestId, networkId, request }) => {
     const headers = Object.fromEntries(Object.entries(request.headers as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]));
     const url = new URL(request.url);
     const name = url.searchParams.get('path')?.replace(FOLDER, '') ?? '';
     const answer = (responseCode: number, body: Uint8Array | string = '') => b.send('Fetch.fulfillRequest', {
       requestId, responseCode, body: Buffer.from(body).toString('base64'),
-      responseHeaders: Object.entries({ 'Access-Control-Allow-Origin': headers.origin ?? '*', 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Allow-Headers': 'Authorization, Range' }).map(([name, value]) => ({ name, value })),
+      responseHeaders: Object.entries({ 'Access-Control-Allow-Origin': headers.origin ?? '*', 'Access-Control-Allow-Methods': 'GET, POST', 'Access-Control-Allow-Headers': 'Authorization, Range' }).map(([name, value]) => ({ name, value })),
     }).catch(() => {}); // the page was left
     if (request.method === 'OPTIONS') return answer(200);
     asked.push({ url: request.url, range: headers.range });
@@ -35,6 +38,15 @@ beforeEach(async () => {
     if (wrong === false) return b.send('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' }).catch(() => {});
     if (typeof wrong === 'number') return answer(wrong);
     if (url.pathname === '/api/v2.1/mounts') return answer(200, JSON.stringify({ mounts: [{ id: 'other', isPrimary: false }, { id: 'm-1', isPrimary: true }] }));
+    if (request.method === 'POST') {
+      const { filename, overwrite, autorename } = Object.fromEntries(url.searchParams);
+      if (url.pathname !== '/content/api/v2.1/mounts/m-1/files/put' || filename !== 'tablet.json' || overwrite !== 'true' || autorename !== 'false') return answer(400);
+      const { postData } = request.postData ? request : await b.send('Network.getRequestPostData', { requestId: networkId });
+      const said = JSON.parse(/\{.*\}/s.exec(postData)![0]);
+      if (said.format !== 1 || !/^\d{4}-.*T[\d:]+Z$/.test(said.at)) return answer(400);
+      told = { times: told.times + 1, books: said.books };
+      return answer(200, '{}');
+    }
     const file = files.get(name);
     if (url.pathname !== '/content/api/v2.1/mounts/m-1/files/get' || !file) return answer(404, '{"error":{"code":"NotFound"}}');
     const range = /^bytes=(\d+)-(\d+)$/.exec(headers.range ?? '');
@@ -91,6 +103,8 @@ test('a book comes without a cable, in parts, also when the internet fails on th
   expect(asked.filter((a) => a.url.includes('.pdf')).map((a) => a.range)).toEqual(['bytes=0-8388607', ...Array(3).fill(`bytes=8388608-${large.length - 1}`)]);
   expect(await text()).toContain('Tudo o que está no Koofr já está neste tablet.');
   expect(asked.filter((a) => /senha|leitora|exemplo/.test(decodeURIComponent(a.url)))).toEqual([]);
+  await b.until('the news', () => told.books.length === 2);
+  expect(told.books.find((o) => o.title === 'A Large Book')).toMatchObject({ attachment: 'ATTACH22', size: large.length, made: '2026-02-01T00:00:00Z' });
   await press('A Large Book');
   await settled();
   expect(await text()).not.toContain('sem o pacote');
@@ -103,6 +117,14 @@ test('a book comes without a cable, in parts, also when the internet fails on th
   await library();
   await still();
   expect(await text()).toContain('Tudo o que está no Koofr já está neste tablet.');
+  // The computer is told again only when something changed, or the user asks.
+  const { times } = told;
+  await press('Procurar de novo');
+  await still();
+  expect(told.times).toBe(times + 1);
+  await press('Excluir A Large Book');
+  await b.until('the news', () => told.books.length === 1);
+  expect(told.times).toBe(times + 2);
   fine();
 });
 

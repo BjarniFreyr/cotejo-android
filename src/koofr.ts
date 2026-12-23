@@ -1,5 +1,5 @@
-// The books that wait in the user's Koofr. The computer leaves them there (`pack/send.py`); from here they are only read.
-import { setSetting, setting } from './store';
+// The books that wait in the user's Koofr. The computer leaves them there (`pack/send.py`). All that is written from here is which books the tablet has.
+import { Shelved, setSetting, setting } from './store';
 
 const API = 'https://app.koofr.net'; // with that of Zotero, the only addresses the page may reach: see the CSP in index.html
 const FOLDER = '/Leitor do Stacks';
@@ -19,11 +19,12 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** The message is for the user. What went wrong on the way may be tried `again`. */
 class Refused extends Error { constructor(message: string, readonly again = false, readonly status = 0) { super(message); } }
 
-async function ask(who: Pick<Koofr, 'user' | 'password'>, path: string, range?: [start: number, end: number]): Promise<ArrayBuffer> {
+async function ask(who: Pick<Koofr, 'user' | 'password'>, path: string, range?: [start: number, end: number], form?: FormData): Promise<ArrayBuffer> {
   let answer: Response;
   let body: ArrayBuffer;
   try {
     answer = await fetch(API + path, {
+      method: form ? 'POST' : 'GET', body: form,
       cache: 'no-store', referrerPolicy: 'no-referrer', credentials: 'omit', signal: AbortSignal.timeout(120000),
       headers: { Authorization: basic(who.user, who.password), ...(range ? { Range: `bytes=${range[0]}-${range[1] - 1}` } : {}) },
     });
@@ -56,6 +57,20 @@ export async function waiting(k: Koofr): Promise<Waiting[]> {
   const said = json(body) as { format: number; books: Waiting[] };
   if (said.format !== 1) throw new Error('A lista de livros do Koofr é de outra versão. Atualize o leitor.');
   return said.books;
+}
+
+/**
+ * Tells the computer which books are here, so that Stacks can say it. It is written only when it changed or when the user asks:
+ * what they do with the books, as where they are reading, does not go.
+ */
+export async function tell(k: Koofr, books: Shelved[], always: boolean) {
+  const here = books.map((b) => ({ id: b.id, title: b.title, attachment: b.attachment ?? '', size: b.pdfSize, made: b.packSize ? b.made ?? '' : '' })).sort((a, b) => (a.id < b.id ? -1 : 1));
+  const said = `${k.user} ${JSON.stringify(here)}`;
+  if (!always && await setting('told') === said) return;
+  const form = new FormData();
+  form.append('file', new Blob([JSON.stringify({ format: 1, at: new Date().toISOString().replace(/\.\d+/, ''), books: here })]), 'tablet.json');
+  await ask(k, `/content/api/v2.1/mounts/${encodeURIComponent(k.mount)}/files/put?path=${encodeURIComponent(FOLDER)}&filename=tablet.json&overwrite=true&autorename=false`, undefined, form);
+  await setSetting('told', said);
 }
 
 /** A file there, to be read in parts. A part that does not come is asked again: the internet of a tablet comes and goes. */

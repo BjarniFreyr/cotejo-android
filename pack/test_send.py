@@ -82,6 +82,31 @@ class TestSend(ReaderCase):
             self.assertEqual([b["id"] for b in self.index()], [send.id_of(other)])
         self.assertEqual(len(Fake.files), 3)
 
+    def test_what_stacks_asks_and_is_told(self):
+        def ask(*args):
+            said = []
+            send.program([str(a) for a in args], self.koofr, said.append)
+            return said
+
+        [end] = ask("look")
+        self.assertEqual(end, {"koofr": [], "tablet": None, "sent": [], "failed": []})
+        *going, end = ask("send", self.id, corpus.CAIS)
+        self.assertEqual([(s["work"], s["done"], s["total"]) for s in going if not s["part"]], [(self.id, 0, 2), (corpus.CAIS, 1, 2)])
+        self.assertEqual(going[1]["part"], 1)
+        self.assertEqual((end["sent"], [(f["work"], f["what"]) for f in end["failed"]]), ([self.id], [(corpus.CAIS, "Esta obra não tem arquivo no acervo.")]))
+        [book] = end["koofr"]
+        self.assertEqual((book["title"], book["size"]), ("Os meninos do cais", self.index()[0]["pdf"]["size"]))
+        # As `tell` of the reader writes it.
+        told = {"format": 1, "at": "2026-03-01T00:00:00Z", "books": [{"id": book["id"], "title": "x", "attachment": "", "size": book["size"], "made": book["made"]}]}
+        Fake.files[send.TABLET] = json.dumps(told).encode()
+        self.assertEqual(ask("look")[-1]["tablet"], told)
+        self.assertEqual(ask("update")[-1]["sent"], [])
+        self.assertEqual(ask("remove", self.id)[-1]["koofr"], [])
+        self.assertEqual(ask("remove", self.id)[-1]["failed"][0]["what"], "Esta obra não está no Koofr.")
+        said = []
+        send.program(["look"], None, said.append)
+        self.assertEqual(said, [{"unknown": True}])
+
     def test_what_cannot_go_is_explained(self):
         self.assertEqual(self.run_(corpus.CAIS), 1)
         self.assertIn("não tem arquivo", self.said[0])

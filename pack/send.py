@@ -1,6 +1,9 @@
 """Deixa livros no Koofr, para o tablet baixar: `bun run send` lista as obras, `bun run send 4 7` envia, `bun run send atualizar` envia de novo o que mudou, `bun run send tirar 4` apaga de lá.
 
 What the tablet reads is `livros.json`, which says what there is. It is written last, so that it never names what did not arrive.
+The tablet writes `tablet.json`, which says what it has.
+
+Stacks runs this too, with `--program` first: see `program`.
 """
 
 import hashlib
@@ -9,7 +12,7 @@ import json
 import sys
 from io import BytesIO
 from pathlib import Path
-from typing import Any, Callable, Dict, List
+from typing import Any, Callable, Dict, List, Optional
 
 import stacks  # noqa: F401, first: it is what lets `app` be found
 from app import db
@@ -17,7 +20,7 @@ from app import db
 import bundle
 import koofr
 
-INDEX = "livros.json"
+INDEX, TABLET = "livros.json", "tablet.json"
 FORMAT = 1  # raise it, and what `koofr.ts` accepts, when the reader could no longer understand the list
 EDGE = 1 << 20
 
@@ -43,11 +46,15 @@ class Shelf:
 
     def __init__(self, k: koofr.Koofr):
         self.koofr = k
+        self.progress: Callable[[float], None] = lambda part: None  # how much of the PDF went, from 0 to 1
         there = {f["name"]: f["size"] for f in k.files()}
         said = json.loads(k.part(INDEX, 0, there[INDEX])[0]) if INDEX in there else {"format": FORMAT, "books": []}
         if said["format"] != FORMAT:
             raise koofr.Problem("A lista de livros do Koofr é de outra versão deste programa.")
         # The user may have deleted some of them there.
+        self.tablet: Optional[Dict[str, Any]] = json.loads(k.part(TABLET, 0, there[TABLET])[0]) if there.get(TABLET) else None
+        if self.tablet and self.tablet.get("format") != FORMAT:
+            raise koofr.Problem("O leitor do tablet é de outra versão. Atualize-o, ou este programa.")
         self.books: List[Dict[str, Any]] = [b for b in said["books"] if all(there.get(b[k]["name"]) == b[k]["size"] for k in ("pdf", "package"))]
 
     def _save(self) -> None:
@@ -76,6 +83,7 @@ class Shelf:
             size, told = file.stat().st_size, [0]
 
             def progress(sent: int) -> None:
+                self.progress(sent / size)
                 if size > 20 << 20 and sent * 4 // size > told[0]:
                     told[0] = sent * 4 // size
                     say(f"  {told[0] * 25}%")
@@ -154,16 +162,75 @@ def run(args: List[str], k: koofr.Koofr, say: Callable[[str], None] = print) -> 
     return failed
 
 
+def _numbers(conn: Any, action: str, args: List[str], here: Dict[str, Any]) -> List[int]:
+    if action != "update":
+        return [int(a) for a in args]
+    files = {r["id"]: bundle.main_file(conn, r["id"]) for r in bundle.works(conn)}
+    return [n for n, file in files.items() if file and id_of(file) in here]
+
+
+def program(args: List[str], k: Optional[koofr.Koofr], out: Callable[[Dict[str, Any]], None]) -> None:
+    """For Stacks: `look`, `send 4 7`, `update` or `remove 4`, and each thing said is a line of JSON.
+
+    While it works, `{work, title, done, total, part}`. At the end, `{koofr, tablet, sent, failed}`: what is in Koofr, what the tablet
+    said that it has, the works that went and those that did not, with the reason. When nothing could be done, `{error}`; without a
+    password, `{unknown: true}`.
+    """
+    if not k:
+        return out({"unknown": True})
+    shelf = Shelf(k)
+    action, sent, failed = args[0], [], []
+    if action != "look":
+        with db.db_session() as conn:
+            here = {b["id"]: b for b in shelf.books}
+            numbers = _numbers(conn, action, args[1:], here)
+            for done, n in enumerate(numbers):
+                row = conn.execute("SELECT title FROM works WHERE id = ?", (n,)).fetchone()
+                about = {"work": n, "title": row["title"] if row else "", "done": done, "total": len(numbers)}
+                last = [0]
+
+                def progress(part: float) -> None:
+                    if int(part * 100) > last[0]:
+                        last[0] = int(part * 100)
+                        out({**about, "part": part})
+
+                out({**about, "part": 0})
+                shelf.progress = progress
+                try:
+                    if action == "remove":
+                        file = bundle.main_file(conn, n)
+                        if not file or id_of(file) not in here:
+                            raise ValueError("Esta obra não está no Koofr.")
+                        shelf.take_away(id_of(file))
+                        sent.append(n)
+                    elif shelf.send(*bundle.prepare(conn, n), lambda said: None):
+                        sent.append(n)
+                except ValueError as e:
+                    failed.append({**about, "what": str(e)})
+    books = [{**{k: b[k] for k in ("id", "title", "attachment", "made")}, "size": b["pdf"]["size"], "bytes": b["pdf"]["size"] + b["package"]["size"]} for b in shelf.books]
+    out({"koofr": books, "tablet": shelf.tablet, "sent": sent, "failed": failed})
+
+
 def main(args: List[str]) -> int:
+    if args[:1] == ["--program"]:
+        def out(said: Dict[str, Any]) -> None:
+            print(json.dumps(said, ensure_ascii=False), flush=True)
+        try:
+            if why := bundle.unready():
+                raise koofr.Problem(why)
+            program(args[1:], koofr.opened(), out)
+        except (koofr.Problem, OSError, http.client.HTTPException) as e:
+            out({"error": str(e) if isinstance(e, koofr.Problem) else f"A conexão com o Koofr caiu: {e!r}"})
+        return 0
     if why := bundle.unready():
         print(why)
         return 1
-    known = koofr.kept()
-    if not known:
-        print("Falta a senha de aplicativo do Koofr: rode `bun run koofr 20` primeiro.")
-        return 1
     try:
-        return run(args, koofr.Koofr(*known))
+        k = koofr.opened()
+        if not k:
+            print("Falta a senha de aplicativo do Koofr: rode `bun run koofr 20` primeiro.")
+            return 1
+        return run(args, k)
     except (koofr.Problem, OSError, http.client.HTTPException) as e:
         print(e if isinstance(e, koofr.Problem) else f"A conexão com o Koofr caiu: {e!r}")
         return 1
