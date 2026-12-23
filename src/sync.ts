@@ -1,5 +1,6 @@
-// The highlights between the tablet and zotero.org. Nobody asked for it and nothing leaves the tablet until the user gives a key, and then lets it send.
+// The highlights and the codes between the tablet and zotero.org. Nobody asked for it and nothing leaves the tablet until the user gives a key, and then lets it send.
 import { useSyncExternalStore } from 'react';
+import { NOTE_TAG, isCode, readNotes } from './codes';
 import { Annotation, bodyOf, thereOf } from './states';
 import { Account, Shelved, allBooks, allChanges, compare, isWaiting, keepThere, kept, refuse, setSetting, setting, settle, trying, updateBook } from './store';
 
@@ -39,30 +40,32 @@ async function ask(key: string, path: string, { version, body }: { version?: num
   return answer;
 }
 
+interface Key { userID: number; username: string; access?: { user?: { library?: boolean; notes?: boolean; write?: boolean } } }
+
 /** Finds whose key this is. */
 export async function connect(typed: string): Promise<Account> {
   const key = typed.trim();
   if (!/^[A-Za-z0-9]{10,}$/.test(key)) throw new Error('Isto não parece uma chave do Zotero: são só letras e números.');
   const answer = await ask(key, '/keys/current').catch((e) => { throw /chave/.test(e.message) ? new Error('O Zotero não conhece esta chave.') : e; });
   if (!answer.ok) throw new Error('O Zotero não conhece esta chave.');
-  const { userID, username, access } = await answer.json() as { userID: number; username: string; access?: { user?: { library?: boolean; write?: boolean } } };
+  const { userID, username, access } = await answer.json() as Key;
   if (!access?.user?.library) throw new Error('Esta chave não pode ler a sua biblioteca. Crie outra, com “Allow library access”.');
   const account = { key, user: String(userID), name: username, writes: !!access.user.write, sending: false };
   await setSetting('account', account);
   return account;
 }
 
-/** The highlights of a PDF, also those in the trash; null if nothing changed in the library since `version`. */
-async function highlightsOf(account: Account, attachment: string, version?: number): Promise<{ found: Annotation[]; version: number } | 'same' | 'missing'> {
-  const found: Annotation[] = [];
+/** All that a question to the library of the user gives, however many pages it takes, or that nothing changed there since `version`. */
+async function all<T>(account: Account, path: string, version?: number): Promise<{ found: T[]; version: number } | 'same' | 'missing'> {
+  const found: T[] = [];
   for (let first = 0; ;) {
-    const answer = await ask(account.key, `/users/${account.user}/items/${attachment}/children?includeTrashed=1&sort=dateAdded&direction=asc&limit=100&start=${found.length}`, { version });
+    const answer = await ask(account.key, `/users/${account.user}/${path}&limit=100&start=${found.length}`, { version });
     if (answer.status === 304) return 'same';
     if (answer.status === 404) return 'missing';
-    const page = await answer.json() as { data: Annotation }[];
+    const page = await answer.json() as T[];
     first ||= Number(answer.headers.get('Last-Modified-Version')); // what changes while the others come is seen the next time
-    found.push(...page.map((i) => i.data));
-    if (!page.length || found.length >= Number(answer.headers.get('Total-Results'))) return { found: found.filter((d) => d.itemType === 'annotation'), version: first };
+    found.push(...page);
+    if (!page.length || found.length >= Number(answer.headers.get('Total-Results'))) return { found, version: first };
   }
 }
 
@@ -95,26 +98,50 @@ async function send(account: Account, book: Shelved): Promise<boolean> {
   }
 }
 
-async function syncBook(account: Account, book: Shelved) {
+/** Gives the version of the library, or 0 if the book is not there. */
+async function syncBook(account: Account, book: Shelved): Promise<number> {
   const { attachment } = book;
-  if (!attachment) return;
   const library = `users/${account.user}`;
   for (let round = 0; round < 4; round++) {
     const last = book.zotero?.library === library && !book.zotero.missing ? book.zotero : undefined;
-    const answer = await highlightsOf(account, attachment, round ? undefined : last?.version);
+    // Also those in the trash.
+    const answer = await all<{ data: Annotation }>(account, `items/${attachment}/children?includeTrashed=1&sort=dateAdded&direction=asc`, round ? undefined : last?.version);
     const at = new Date().toISOString();
     if (answer === 'missing') {
       // What is known of the book stays as it is, as this may be another library.
       await updateBook(book.id, { zotero: { ...(book.zotero ?? { library, version: 0, at: '' }), missing: true } });
-      return tell(book.id);
+      tell(book.id);
+      return 0;
     }
-    if (answer !== 'same') await keepThere(book.id, answer.found.map((d) => thereOf(book.id, d)));
+    if (answer !== 'same') await keepThere(book.id, answer.found.filter((i) => i.data.itemType === 'annotation').map((i) => thereOf(book.id, i.data)));
     book = { ...book, zotero: { library, version: answer === 'same' ? last!.version : answer.version, at } };
     await updateBook(book.id, { zotero: book.zotero });
     await compare(book.id);
     tell(book.id);
-    if (!account.sending || !account.writes || !(await send(account, book))) return;
+    if (!account.sending || !account.writes || !(await send(account, book))) break;
   }
+  return book.zotero!.version;
+}
+
+// --------------------------------------------------------------------------- the codes
+
+/**
+ * The codes of the library, with the note that has their colours and memos. Nothing is written there: what is put on a highlight goes with it.
+ * `seen` is the version of the library that the books gave: if the codes are not older, there is nothing to ask. `again` is that the user
+ * asked for it, perhaps after letting the key read notes, which does not change the version.
+ */
+async function syncCodebook(account: Account, seen: number, again: boolean) {
+  const library = `users/${account.user}`;
+  const last = await setting('codebook');
+  if (last?.library === library && last.version >= seen && !(again && last.hidden)) return;
+  const tags = await all<{ tag: string }>(account, 'tags?q=cod:&qmode=startsWith&sort=title');
+  const notes = await all<{ data: { note?: string; dateAdded?: string } }>(account, `items?itemType=note&tag=${NOTE_TAG}&sort=dateAdded&direction=asc`);
+  if (typeof tags === 'string' || typeof notes === 'string') return;
+  // Zotero does not say that it hides the notes.
+  const hidden = !notes.found.length && !(await (await ask(account.key, '/keys/current')).json() as Key).access?.user?.notes;
+  const used = [...new Set(tags.found.map((t) => t.tag).filter(isCode))]; // one put by hand and by a program comes twice
+  await setSetting('codebook', { library, version: tags.version, at: new Date().toISOString(), used, ...readNotes(notes.found.map((n) => n.data.note ?? ''), used), hidden });
+  say({});
 }
 
 // --------------------------------------------------------------------------- when
@@ -133,18 +160,22 @@ let timer = 0;
 let turn: Promise<unknown> = Promise.resolve();
 
 /** Asks and sends, one book at a time: all of them, or the one that is open and those with something to send. */
-export function sync(all = false): Promise<void> {
+export function sync(whole = false): Promise<void> {
   clearTimeout(timer);
   timer = 0;
   const work = async () => {
     const account = await setting('account');
     if (!account) return;
     const waiting = new Set((await allChanges()).filter(isWaiting).map((c) => c.book));
-    const books = (await allBooks()).filter((b) => b.attachment && (all || b.id === reading || waiting.has(b.id)));
+    const books = (await allBooks()).filter((b) => b.attachment && (whole || b.id === reading || waiting.has(b.id)));
     if (!books.length) return;
     say({ busy: true });
     let trouble = '';
-    try { for (const book of books) await syncBook(account, book); } catch (e) {
+    try {
+      let seen = 0;
+      for (const book of books) seen = Math.max(seen, await syncBook(account, book));
+      await syncCodebook(account, seen, whole);
+    } catch (e) {
       trouble = e instanceof NotNow ? e.message : `Não consegui sincronizar: ${e instanceof Error ? e.message : e}`;
       if (!timer) timer = window.setTimeout(sync, AGAIN);
     }

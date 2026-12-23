@@ -59,7 +59,7 @@ test('what changed in the computer comes, and joins what was done here', async (
   expect(zotero.items.get('MARK0002')).toMatchObject({ annotationColor: '#ff6666', annotationComment: 'do computador', tags: [{ tag: 'cod: mar', type: 1 }] });
   await b.tap(await at(6, 1));
   expect(await b.run<string>('document.querySelector("textarea").value')).toBe('do computador');
-  expect(await text()).toContain('cod: mar');
+  expect(await b.run('!!document.querySelector("[data-code=mar]")')).toBe(true);
   await b.tap(await at(10, 2));
   expect(await quote()).toBe('10 is here only');
   // Nothing changed since: it asks, and takes nothing.

@@ -1,4 +1,5 @@
 // What the tablet keeps. The names are of this program alone: other apps at the same address share the storage of the browser.
+import type { Codebook } from './codes';
 import { Change, Saved, There, chosen, nextChange, plan, settled } from './states';
 import { newKey, ofZotero } from './marks';
 
@@ -166,8 +167,8 @@ export const decide = ({ book, key }: Change, what: 'mine' | 'theirs' | 'again' 
   if (next) changes.put(next);
 });
 
-/** `reading` is the book that is open, and `copied` when the last safety copy was made. */
-interface Settings { reading: string; copied: string; account: Account }
+/** `reading` is the book that is open, `copied` when the last safety copy was made, and `recent` the keys of the last codes used. */
+interface Settings { reading: string; copied: string; account: Account; codebook: Codebook; recent: string[] }
 export const setting = <K extends keyof Settings>(name: K) => read<Settings[K] | undefined>('settings', (s) => s.get(name));
 export const setSetting = <K extends keyof Settings>(name: K, value: Settings[K] | undefined) => write('settings', (s) => { if (value === undefined) s.delete(name); else s.put(value, name); });
 

@@ -5,6 +5,8 @@ import { SOURCE_KINDS, STANCES, pageLabel } from './types';
 import type { Citation } from './types';
 import { beginningOf, citedKey, passageOf } from './text';
 import { Book, Mark, Touched, openBook, touch } from './book';
+import { Codebook, codesOf, isCode, keyOf, withCode, withoutCode } from './codes';
+import { Coding, MarkCodes } from './Picker';
 import { Library, said } from './Library';
 import { COLORS, completed, findMark, lostFrom, newKey, newMark, onText, statesOf, textOf, withChanges, withZotero } from './marks';
 import { Pages, Target } from './Pages';
@@ -13,7 +15,7 @@ import { watchVersions } from './pwa';
 import { merge, nextChange } from './states';
 import { nowReading, startSync, syncSoon, watch } from './sync';
 import { Stuck, Zotero, isStuck } from './Zotero';
-import { Change, Saved, Shelved, There, allBooks, complete, fileOf, isWaiting, keepMark, kept, setSetting, setting, updateBook } from './store';
+import { Change, Saved, Shelved, There, allBooks, allChanges, complete, fileOf, isWaiting, keepMark, kept, setSetting, setting, updateBook } from './store';
 import { PDFDocumentProxy, openPdf } from './pdf';
 
 interface Opened { doc: PDFDocumentProxy; book: Book | null; changes: Change[]; there: There[]; shelved: Shelved; warning: string; bytesRead: () => number; ms: number }
@@ -87,6 +89,7 @@ function App() {
   return wait ? <p className="min-h-dvh flex items-center justify-center text-muted text-base">Abrindo…</p> : <Library problem={problem} update={update} onOpen={open} />;
 }
 
+const MAX_RECENT = 8;
 type Side = 'cited' | 'outline' | 'zotero' | 'measures' | null;
 
 function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
@@ -101,6 +104,10 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   const pages = useMemo(() => withChanges(base, changes), [base, changes]);
   const states = useMemo(() => statesOf(pages), [pages]);
   const book = useMemo(() => opened.book && { ...opened.book, contents: pages }, [opened, pages]);
+  /** The codes of the library, the last ones used, and those that wait to be sent, in any book. */
+  const [library, setLibrary] = useState<{ book?: Codebook; recent: string[]; waiting: string[] }>({ recent: [], waiting: [] });
+  const tags = useMemo(() => [...new Set([...states.values()].flatMap((s) => s.tags))].filter(isCode).sort().join('\n'), [states]);
+  const codes = useMemo(() => codesOf(library.book, [...library.waiting, ...tags.split('\n')]), [library, tags]);
   /** How each highlight was before and after it was changed, since the book was opened. */
   const [past, setPast] = useState<{ key: string; before: Saved | null; after: Saved | null; what: string }[]>([]);
   const [trouble, setTrouble] = useState('');
@@ -142,6 +149,14 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
     else setPast([...past, { key, before: states.get(key) ?? null, after: now, what }]);
     put(key, now);
   };
+  const code = (key: string, tag: string, on: boolean) => {
+    const now = states.get(key)!;
+    change(key, { ...now, tags: on ? withCode(now.tags, tag) : withoutCode(now.tags, keyOf(tag)) }, 'code');
+    if (!on) return;
+    const recent = [keyOf(tag), ...library.recent.filter((k) => k !== keyOf(tag))].slice(0, MAX_RECENT);
+    setLibrary({ ...library, recent });
+    setSetting('recent', recent).catch(() => {}); // the codes themselves are kept with the highlight
+  };
   /** Takes back what a change did, and only that: what came later from Zotero to the same highlight stays. */
   const undo = () => {
     const { key, before, after } = past.at(-1)!;
@@ -162,7 +177,12 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
         return;
       }
     };
-    const stop = watch((id) => { if (id === shelved.id) reload().catch(() => {}); });
+    const loadCodes = async () => {
+      const [book, recent = [], changes] = await Promise.all([setting('codebook'), setting('recent'), allChanges()]);
+      if (!gone) setLibrary((old) => (old.book && old.book.at === book?.at ? old : { book, recent, waiting: changes.flatMap((c) => c.now?.tags ?? []) }));
+    };
+    const stop = watch((id) => { if (id === shelved.id) reload().catch(() => {}); else if (!id) loadCodes().catch(() => {}); });
+    loadCodes().catch(() => {});
     nowReading(shelved.id);
     return () => { gone = true; stop(); nowReading(''); };
   }, []);
@@ -224,7 +244,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
             {side === 'outline' ? book!.outline.map((o, i) => <button key={i} className="row block w-full text-left py-2 text-sm" style={{ paddingLeft: o.level * 12 }} onClick={() => go(o.page_num)}>{o.title}</button>)
               : side === 'zotero' ? <Zotero book={shelved.id} />
               : side === 'measures' ? <Measures opened={opened} drawn={drawn.current} />
-              : touched ? <Detail book={book!} touched={touched} changes={changes}
+              : touched ? <Detail book={book!} touched={touched} changes={changes} coding={{ codes, recent: library.recent, hidden: !!library.book?.hidden, onCode: code }}
                   onMark={(key, what) => { change(key, what && { ...states.get(key)!, ...what }, what?.comment === undefined ? 'change' : 'comment'); if (what?.color) setColor(what.color); }}
                   onGo={go} onChoose={(c) => setTouched(ofCitation(book!, c))} onClose={() => setTouched(null)} />
               : <List citations={here} onChoose={(c) => { setTouched(ofCitation(book!, c)); }} />}
@@ -259,7 +279,7 @@ function List({ citations, onChoose }: { citations: Citation[]; onChoose: (c: Ci
 
 type MarkChange = Partial<Pick<Mark, 'kind' | 'color' | 'comment'>> | null;
 
-function MarkForm({ mark, stuck, onChange }: { mark: Mark; stuck: Change | undefined; onChange: (change: MarkChange) => void }) {
+function MarkForm({ mark, stuck, coding, onChange }: { mark: Mark; stuck: Change | undefined; coding: Coding; onChange: (change: MarkChange) => void }) {
   if (mark.embedded) return (
     <section className="border-l-4 pl-3 space-y-2" style={{ borderColor: mark.color }}>
       <p className="quote">{mark.text}</p>
@@ -267,9 +287,10 @@ function MarkForm({ mark, stuck, onChange }: { mark: Mark; stuck: Change | undef
       <p className="text-xs text-muted">Este destaque está dentro do arquivo PDF, feito em outro programa, e não pode ser mudado aqui. No Zotero do computador, abra o PDF e use Arquivo → Importar anotações.</p>
     </section>
   );
+  const others = mark.tags.filter((t) => !isCode(t));
   return (
     <section className="border-l-4 pl-3 space-y-2" style={{ borderColor: mark.color }}>
-      <p className="text-xs text-muted">Seu destaque{mark.tags.length ? ` · ${mark.tags.join(', ')}` : ''}</p>
+      <p className="text-xs text-muted">Seu destaque{others.length ? ` · ${others.join(', ')}` : ''}</p>
       {stuck ? <Stuck change={stuck} /> : mark.text && <p className="quote">{mark.text}</p>}
       <div className="flex flex-wrap" role="group" aria-label="Cor">
         {COLORS.map(([c, name]) => (
@@ -278,6 +299,7 @@ function MarkForm({ mark, stuck, onChange }: { mark: Mark; stuck: Change | undef
           </button>
         ))}
       </div>
+      <MarkCodes mark={mark.key} tags={mark.tags} coding={coding} />
       <textarea className="field !text-base" rows={3} aria-label="Comentário" placeholder="Comentário" value={mark.comment} onChange={(e) => onChange({ comment: e.target.value })} />
       <div className="flex flex-wrap gap-2">
         {onText(mark) && <button className="btn !py-2.5 !text-sm" onClick={() => onChange({ kind: mark.kind === 'underline' ? 'highlight' : 'underline' })}>{mark.kind === 'underline' ? 'Trocar por destaque' : 'Trocar por sublinhado'}</button>}
@@ -287,7 +309,7 @@ function MarkForm({ mark, stuck, onChange }: { mark: Mark; stuck: Change | undef
   );
 }
 
-function Detail({ book, touched: { citations, note, mark: markKey }, changes, onMark, onGo, onChoose, onClose }: { book: Book; touched: Touched; changes: Map<string, Change>; onMark: (key: string, change: MarkChange) => void; onGo: (page: number, offset: number | null) => void; onChoose: (c: Citation) => void; onClose: () => void }) {
+function Detail({ book, touched: { citations, note, mark: markKey }, changes, coding, onMark, onGo, onChoose, onClose }: { book: Book; touched: Touched; changes: Map<string, Change>; coding: Coding; onMark: (key: string, change: MarkChange) => void; onGo: (page: number, offset: number | null) => void; onChoose: (c: Citation) => void; onClose: () => void }) {
   const mark = markKey === null ? null : findMark(book.contents, markKey);
   const change = markKey === null ? undefined : changes.get(markKey);
   const one = citations.length === 1 ? citations[0] : null;
@@ -296,7 +318,7 @@ function Detail({ book, touched: { citations, note, mark: markKey }, changes, on
   return (
     <div className="space-y-4">
       <button className="btn !py-2 !text-sm" onClick={onClose}>← Citações da página</button>
-      {mark && <MarkForm key={mark.key} mark={mark} stuck={change && isStuck(change) ? change : undefined} onChange={(what) => onMark(mark.key, what)} />}
+      {mark && <MarkForm key={mark.key} mark={mark} stuck={change && isStuck(change) ? change : undefined} coding={coding} onChange={(what) => onMark(mark.key, what)} />}
       {markKey !== null && !mark && <p className="text-sm text-muted">Destaque excluído.</p>}
       {citations.map((c) => <button key={c.id} className="row block w-full text-left" disabled={!!one} onClick={() => onChoose(c)}><Cited c={c} /></button>)}
       {note && (

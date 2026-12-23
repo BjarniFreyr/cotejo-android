@@ -58,7 +58,7 @@ export function Stuck({ change: c, title }: { change: Change; title?: string }) 
   );
 }
 
-interface Kept { account: Account | undefined; changes: Change[]; books: Shelved[] }
+interface Kept { account: Account | undefined; changes: Change[]; books: Shelved[]; /** The key does not read the note with the colours and memos of the codes. */ hidden: boolean }
 
 /** The account, what waits to be sent, and what the user has to choose. In the library, of every book; in the reader, of the one that is open. */
 export function Zotero({ book }: { book?: string }) {
@@ -68,13 +68,13 @@ export function Zotero({ book }: { book?: string }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const load = async () => {
-    const [account, changes, books] = await Promise.all([setting('account'), allChanges(), allBooks()]);
+    const [account, changes, books, codebook] = await Promise.all([setting('account'), allChanges(), allBooks(), setting('codebook')]);
     const mine = (id: string) => !book || id === book;
-    setKept({ account, changes: changes.filter((c) => mine(c.book)), books: books.filter((b) => mine(b.id)) });
+    setKept({ account, changes: changes.filter((c) => mine(c.book)), books: books.filter((b) => mine(b.id)), hidden: !!codebook?.hidden });
   };
   useEffect(() => { load().catch((e) => setProblem(said(e))); }, [status.turn]);
   if (!kept) return null;
-  const { account, changes, books } = kept;
+  const { account, changes, books, hidden } = kept;
 
   const run = async (what: () => Promise<unknown>) => {
     setBusy(true);
@@ -100,7 +100,7 @@ export function Zotero({ book }: { book?: string }) {
       <h2 className="title">Zotero</h2>
       {!account ? (
         <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); run(async () => { await connect(typed); setTyped(''); sync(true).catch(() => {}); }); }}>
-          <p>Conecte a sua conta do zotero.org para trazer os destaques de lá e enviar os daqui. Crie uma chave em <b className="select-text">zotero.org/settings/keys/new</b>, com permissão para ler e gravar na biblioteca. Ela fica só neste tablet.</p>
+          <p>Conecte a sua conta do zotero.org para trazer os destaques de lá e enviar os daqui. Crie uma chave em <b className="select-text">zotero.org/settings/keys/new</b>, com permissão para ler e gravar na biblioteca e para ler as notas, onde estão as cores e os memos dos códigos. Ela fica só neste tablet.</p>
           <div className="flex gap-2">
             <input className="field !text-base flex-1 min-w-0" type="password" autoComplete="off" aria-label="Chave do Zotero" placeholder="Chave do Zotero" value={typed} onChange={(e) => setTyped(e.target.value)} />
             <button className="btn btn-primary" disabled={busy || !typed.trim()}>{busy ? 'Conectando…' : 'Conectar'}</button>
@@ -120,6 +120,7 @@ export function Zotero({ book }: { book?: string }) {
             <button className="btn btn-primary" disabled={busy || status.busy} onClick={() => { sync(true).catch((e) => setProblem(said(e))); }}>{status.busy ? 'Sincronizando…' : 'Sincronizar agora'}</button>
             <button className="btn" disabled={busy || status.busy} onClick={() => confirm('Desconectar a conta? A chave é apagada deste tablet. Os destaques ficam.') && run(() => setSetting('account', undefined))}>Desconectar</button>
           </div>
+          {hidden && <p>As cores e os memos dos códigos não vieram: esta chave não lê notas. Em <b className="select-text">zotero.org/settings/keys</b>, edite a chave, marque “Allow notes access” e sincronize de novo aqui.</p>}
           {missing.length > 0 && <p>{names(missing)}: o PDF não está na biblioteca desta conta. Se é a conta certa, sincronize o Zotero do computador.</p>}
           {old.length > 0 && <p>{names(old)}: o pacote é antigo e não diz onde o livro está no Zotero. Gere-o de novo no computador e adicione-o aqui; seus destaques ficam.</p>}
           {outside.length > 0 && <p>{names(outside)}: não veio do Zotero, e os destaques ficam só neste tablet.</p>}

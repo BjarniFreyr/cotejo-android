@@ -86,3 +86,9 @@ export function pack(pages: number, size: number, marks: [page: number, line: nu
   }));
   return gzipSync(new TextEncoder().encode(JSON.stringify({ ...(now ? { format: 2, made, reading: 0 } : { format: 1 }), work: { title, authors: 'Nobody', year: 2000 }, file: { size, attachment }, outline: [], pages: contents, notes, citations })));
 }
+
+/** A note with the codebook, as the plugin writes it. */
+export const codebook = (codes: string[], meta: Record<string, unknown> = {}) => {
+  const data = JSON.stringify({ qdaCodesCodebook: 1, prefixes: { 'cod:': { codes, meta }, 'tema:': { codes: ['tema: x'], meta: {} } } });
+  return `<div class="zotero-note znv1"><h1>QDA Codes — Codebook (do not delete)</h1>\n<pre>nada</pre><pre data-qdacodes-store="1">${data.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')}</pre></div>`;
+};

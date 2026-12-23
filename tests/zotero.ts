@@ -1,7 +1,7 @@
 // A zotero.org of our own. What it accepts and answers was taken from the code of the real one (github.com/zotero/dataserver).
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { inZotero, pack } from './book';
+import { codebook, inZotero, pack } from './book';
 import { wait } from './browser';
 import { add, at, b, folder, press, settled, text } from './setup';
 
@@ -12,6 +12,9 @@ export type Data = Record<string, any>;
 class Zotero {
   version = 10;
   items = new Map<string, Data>();
+  /** The notes of the library, which a key may not be allowed to read. */
+  notes: Data[] = [];
+  readsNotes = true;
   /** What was asked, without the headers. */
   asked: { method: string; url: string; body: any }[] = [];
   key = KEY;
@@ -28,13 +31,24 @@ class Zotero {
   answer(method: string, url: URL, headers: Record<string, string>, body: any): { status: number; body?: unknown; headers?: Record<string, string> } {
     const versions = () => ({ 'Last-Modified-Version': String(this.version) });
     if (headers['zotero-api-key'] !== this.key) return { status: 403, body: 'Forbidden' };
-    if (url.pathname === '/keys/current') return { status: 200, body: { key: this.key, userID: 77, username: 'leitora de teste', access: { user: { library: true, write: this.writes } } } };
+    if (url.pathname === '/keys/current') return { status: 200, body: { key: this.key, userID: 77, username: 'leitora de teste', access: { user: { library: true, ...(this.readsNotes && { notes: true }), write: this.writes } } } };
     if (method === 'GET') {
+      const asked = url.searchParams;
+      const list = (all: Data[]) => {
+        if (Number(headers['if-modified-since-version'] ?? -1) >= this.version) return { status: 304, headers: versions() };
+        const start = Number(asked.get('start'));
+        return { status: 200, headers: { ...versions(), 'Total-Results': String(all.length) }, body: all.slice(start, start + Number(asked.get('limit'))) };
+      };
+      const whole = (all: Data[]) => all.map((data) => ({ key: data.key, version: data.version, data }));
+      if (url.pathname === '/users/77/tags') { // also of what is in the trash; one tag comes once for each type
+        if (asked.get('qmode')?.toLowerCase() !== 'startswith') return { status: 400, body: "Invalid 'qmode' value" };
+        const tags = new Map([...this.items.values()].flatMap((d) => (d.tags ?? []) as Data[]).map((t) => [`${t.tag}|${t.type ?? 0}`, { tag: t.tag, meta: { type: t.type ?? 0 } }]));
+        return list([...tags.values()].filter((t) => t.tag.toLowerCase().startsWith(asked.get('q')!)));
+      }
+      // The notes are left out, without a word, when the key does not read them.
+      if (url.pathname === '/users/77/items' && asked.get('itemType') === 'note') return list(whole(this.readsNotes ? this.notes.filter((n) => n.tags.some((t: Data) => t.tag === asked.get('tag'))) : []));
       if (url.pathname !== `/users/77/items/${this.attachment}/children`) return { status: 404, body: 'Item not found' };
-      if (Number(headers['if-modified-since-version'] ?? -1) >= this.version) return { status: 304, headers: versions() };
-      const all = [...this.items.values()].filter((d) => url.searchParams.get('includeTrashed') === '1' || !d.deleted);
-      const start = Number(url.searchParams.get('start'));
-      return { status: 200, headers: { ...versions(), 'Total-Results': String(all.length) }, body: all.slice(start, start + Number(url.searchParams.get('limit'))).map((data) => ({ key: data.key, version: data.version, data })) };
+      return list(whole([...this.items.values()].filter((d) => asked.get('includeTrashed') === '1' || !d.deleted)));
     }
     if (!this.writes) return { status: 403, body: 'Write access denied' };
     if (headers['content-type'] !== 'application/json' || body.length > 50) return { status: 400, body: 'Invalid' };
@@ -47,6 +61,7 @@ class Zotero {
       if (!old && (sent.itemType !== 'annotation' || sent.parentItem !== this.attachment)) return fail(400, 'Annotation must have a parent item');
       if ('annotationSortIndex' in sent && !/^\d{5}\|\d{6}\|\d{5}$/.test(sent.annotationSortIndex)) return fail(400, `Invalid sortIndex '${sent.annotationSortIndex}'`);
       if (sent.annotationColor && !/^#[0-9a-f]{6}$/.test(sent.annotationColor)) return fail(400, 'annotationColor must be a hex color');
+      if (sent.tags?.some((t: Data) => !t.tag || [...t.tag].length > 255)) return fail(413, 'Tag too long');
       if ('deleted' in sent && ![0, 1, true, false].includes(sent.deleted)) return fail(400, "'deleted' must be a boolean");
       const data = { ...old, ...sent };
       if (data.deleted) data.deleted = true; else delete data.deleted;
@@ -123,3 +138,8 @@ export async function write(comment: string) {
   await wait(100);
 }
 export const only = () => { if (zotero.items.size !== 1) throw new Error(`${zotero.items.size} highlights in Zotero`); return [...zotero.items.values()][0]; };
+
+/** Puts the codebook in the library, in place of the one there. */
+export function noteOfCodes(codes: string[], meta: Data = {}) {
+  zotero.notes = [{ key: 'CODEBK22', version: ++zotero.version, itemType: 'note', dateAdded: '2026-01-01T00:00:00Z', note: codebook(codes, meta), tags: [{ tag: '_qda-codes-codebook' }] }];
+}
