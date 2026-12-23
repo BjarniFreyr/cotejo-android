@@ -58,8 +58,9 @@ const SIGN = { width: 40, height: 20, type: 'image/svg+xml', data: PLACES[1], in
 export interface Marked { key: string; text: string; cfi: string; sort: string; color?: string }
 
 /** Printed pages begin at every tenth paragraph: 11 to 14 in the first chapter, and 21 and 22 in the second. The last chapter, of the notes, has no addresses.
- * With `pictures`: a map before the third paragraph, a sign inside the fifth, five maps after the notes, and a page more, with only a map. */
-export function epubPack(size: number, { marks = [], title = 'An Invented EPUB', made = '2026-01-01T00:00:00Z', pictures = false }: { marks?: Marked[]; title?: string; made?: string; pictures?: boolean } = {}): Uint8Array {
+ * With `pictures`: a map before the third paragraph, a sign inside the fifth, five maps after the notes, and a page more, with only a map.
+ * With `look`: how the first chapter looks, with a heading, an item of a list, a link to the second chapter, and an empty line inside a paragraph. */
+export function epubPack(size: number, { marks = [], title = 'An Invented EPUB', made = '2026-01-01T00:00:00Z', pictures = false, look = false }: { marks?: Marked[]; title?: string; made?: string; pictures?: boolean; look?: boolean } = {}): Uint8Array {
   const notes: any[] = [];
   const pages = TITLES.map((title, i) => {
     const num = i + 1;
@@ -97,6 +98,16 @@ export function epubPack(size: number, { marks = [], title = 'An Invented EPUB',
     const start = page.text.indexOf(text);
     page.highlights.push({ id: i + 1, kind: 'highlight', color, comment: '', tags: [], text, start, end: start + text.length, key, embedded: false, label: '', sort, position: JSON.stringify(selector(cfi)) });
   });
+  if (look) {
+    const { text } = pages[0];
+    const at = (words: string) => text.indexOf(words);
+    const lines = [...text.matchAll(/^/gm)].map(({ index }, i): [number, number] => [index, i === 0 ? 0 : i === 2 ? 2 : 1]);
+    Object.assign(pages[0], { look: {
+      kinds: [{ size: 2, align: 'center', gap: 3 }, { align: 'justify', indent: 1.5 }, { left: 4, gap: 1, item: '•', rule: true }, { italic: true, color: '#800000' }, { bold: true, case: 'uppercase' }, { color: '#1d4ed8', under: true }],
+      lines, runs: [[0, text.indexOf('\n'), 3], [at('Parágrafo 1 do'), at('Parágrafo 1 do') + 9, 4], [at('tela 3'), at('tela 3') + 6, 5]],
+      links: [[at('tela 3'), at('tela 3') + 6, 2, pages[1].text.indexOf('Parágrafo 6 do')]], breaks: Array(2).fill(text.indexOf('fala do', at('Parágrafo 4 do'))),
+    } });
+  }
   if (pictures) {
     const { text } = pages[0];
     Object.assign(pages[0], { pictures: [{ ...MAP, at: text.indexOf('Parágrafo 3 do'), alt: 'Mapa do cais' }, { ...SIGN, at: text.indexOf(' Rui Sá.5') }] });

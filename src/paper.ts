@@ -2,7 +2,7 @@
 // their boxes. The rest of the program finds, chooses and marks with those.
 import type { Page } from './book';
 import type { Picture } from './pictures';
-import type { Place } from './types';
+import type { Look, Place } from './types';
 
 /** Some paragraphs of a page: `page` is its place in the book, from 0, and the others are offsets in its text. One may have only pictures, and then no text. */
 export interface Block { page: number; start: number; end: number; first: boolean; last: boolean; pictures: Picture[] }
@@ -47,12 +47,50 @@ export function blocksOf(pages: Page[]): Block[] {
 }
 
 const STYLED = ['i', 'b', 'sup'];
+type Kind = Look['kinds'][number];
+/** So many `em`, but less where the lines are short. */
+const inset = (em: number) => `min(${em}em, ${3 * em}%)`;
+
+/** A paragraph as the book wants it. */
+function set(p: HTMLElement, { size = 1, align, indent, left = 0, right, gap, item }: Kind) {
+  p.style.fontSize = `${size}em`;
+  if (size > 1.2) p.style.lineHeight = '1.3';
+  if (align) p.style.textAlign = align;
+  if (indent) p.style.textIndent = indent < 0 && left ? `max(${indent}em, ${3 * indent}%)` : `${indent}em`;
+  if (left || item) p.style.paddingLeft = inset(item ? Math.max(left, 1.8) : left);
+  if (right) p.style.paddingRight = inset(right);
+  if (gap) p.style.paddingTop = `${gap}em`;
+  if (item) p.dataset.item = item; // written by the style sheet, as it is not in the text of the page
+}
+
+/** A piece of text as the book wants it. */
+function dressed(text: Text, { size, bold, italic, caps, case: letters, color, under, strike, up, mono, space }: Kind, link: boolean): HTMLElement {
+  const el = document.createElement(up ?? 'span');
+  if (link) el.dataset.goes = '';
+  if (size || up) el.style.fontSize = `${size ?? 1}em`;
+  if (bold) el.style.fontWeight = '600';
+  if (italic) el.style.fontStyle = 'italic';
+  if (caps) el.style.fontVariantCaps = 'small-caps';
+  if (letters) el.style.textTransform = letters;
+  if (color) el.style.color = color;
+  if (under || strike) el.style.textDecorationLine = [under && 'underline', strike && 'line-through'].filter(Boolean).join(' ');
+  if (mono) el.style.fontFamily = 'monospace';
+  if (space) el.style.letterSpacing = `${space}em`;
+  el.append(text);
+  return el;
+}
+
 /** The paragraphs of a stretch, and which offset each piece of text begins at. No text is there that is not in the page. */
 export function paint(content: Page, block: Block): { el: HTMLElement; texts: [node: Text, offset: number][] } {
   const el = document.createElement('div');
-  el.className = `paper-text${block.first ? ' pt-8' : ''}${block.last ? ' pb-10' : ''}`;
+  const { look } = content;
+  el.className = `paper-text${look ? ' as-in-book' : ''}${block.first ? ' pt-8' : ''}${block.last ? ' pb-10' : ''}`;
   const texts: [Text, number][] = [];
   const near = content.format!.marks.filter(([a, b]) => a < block.end && b > block.start);
+  const within = <T extends [number, number, ...unknown[]]>(all: T[]) => all.filter(([a, b]) => a < block.end && b > block.start);
+  const lines = new Map(look?.lines.filter(([at]) => at >= block.start && at < block.end));
+  const [runs, links] = [within(look?.runs ?? []), within(look?.links ?? [])];
+  const stops = (look?.breaks ?? []).filter((at) => at > block.start && at < block.end);
   const breaks = content.format!.breaks.filter(([at]) => at >= block.start && at <= block.end);
   const box = (picture: Picture) => {
     const { width, height, inline } = picture;
@@ -72,21 +110,35 @@ export function paint(content: Page, block: Block): { el: HTMLElement; texts: [n
     el.append(...between.filter((p) => p.at === start).map(box));
     const kind = near.find(([a, b, kind]) => (kind === 'h' || kind === 'quote') && a <= start && end <= b)?.[2];
     const p = document.createElement(kind === 'h' ? 'h2' : 'p');
-    if (kind === 'quote') p.className = 'quoted';
-    const on = near.filter(([a, b, kind]) => STYLED.includes(kind) && a < end && b > start);
+    if (kind === 'quote' && !look) p.className = 'quoted';
+    const how = look?.kinds[lines.get(start) ?? -1];
+    if (how?.rule) el.append(document.createElement('hr'));
+    if (how) set(p, how);
+    const mine = runs.filter(([a, b]) => a < end && b > start);
+    const goes = links.filter(([a, b]) => a < end && b > start);
+    const turns = stops.filter((at) => at > start && at < end);
+    const on = look ? [] : near.filter(([a, b, kind]) => STYLED.includes(kind) && a < end && b > start);
     const here = breaks.filter(([at]) => at >= start && at <= end);
     const inside = block.pictures.filter((p) => p.inline && p.at >= start && p.at <= end);
     const say = (at: number) => { p.append(...inside.filter((i) => i.at === at).map(box)); here.filter(([a]) => a === at).forEach(([, label]) => {
       const number = document.createElement('span'); // written by the style sheet, so as not to be text of the book
       number.className = 'printed';
       number.dataset.label = label;
+      if (how?.size) number.style.fontSize = `${1 / how.size}em`; // as small beside a heading as in the text
       p.append(number);
     }); };
-    const cuts = [...new Set([start, end, ...on.flatMap(([a, b]) => [a, b]), ...here.map(([at]) => at), ...inside.map((i) => i.at)])].filter((c) => c >= start && c <= end).sort((a, b) => a - b);
+    const cuts = [...new Set([start, end, ...on.flatMap(([a, b]) => [a, b]), ...here.map(([at]) => at), ...inside.map((i) => i.at), ...[...mine, ...goes].flatMap(([a, b]) => [a, b]), ...turns])].filter((c) => c >= start && c <= end).sort((a, b) => a - b);
     cuts.slice(0, -1).forEach((a, i) => {
+      turns.filter((at) => at === a).forEach(() => p.append(document.createElement('br')));
       say(a);
       const text = document.createTextNode(content.text.slice(a, cuts[i + 1]));
       texts.push([text, a]);
+      if (look) {
+        const run = mine.find(([from, to]) => from <= a && to > a);
+        const link = goes.some(([from, to]) => from <= a && to > a);
+        p.append(run || link ? dressed(text, run ? look.kinds[run[2]] : {}, link) : text);
+        return;
+      }
       const kinds = STYLED.filter((k) => on.some(([from, to, kind]) => kind === k && from <= a && to >= cuts[i + 1]));
       p.append(kinds.reduce<Node>((inside, k) => { const styled = document.createElement(k); styled.append(inside); return styled; }, text));
     });

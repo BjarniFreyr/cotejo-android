@@ -38,6 +38,10 @@
   .paper-text p { padding-bottom: 0.7em; }
   .paper-text h2 { font-size: 1.25em; font-weight: 600; line-height: 1.35; padding-block: 0.8em 0.7em; }
   .paper-text .quoted { font-size: 0.95em; margin-left: 1.5em; }
+  .paper-text.as-in-book p, .paper-text.as-in-book h2 { padding: 0; font-size: 1em; font-weight: inherit; line-height: inherit; }
+  .paper-text.as-in-book hr { margin: 1em 0 -0.4em; border-top: 1px solid #94a3b8; }
+  .paper-text [data-item]::before { content: attr(data-item); display: inline-block; min-width: 1.8em; margin-left: -1.8em; padding-right: 0.5em; text-align: right; text-indent: 0; white-space: nowrap; }
+  .paper-text sub { line-height: 0; vertical-align: sub; position: static; }
   .paper-text i { font-style: italic; }
   .paper-text b { font-weight: 600; }
   .paper-text sup { font-size: 0.7em; line-height: 0; vertical-align: super; position: static; }

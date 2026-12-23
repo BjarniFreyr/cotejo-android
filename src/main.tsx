@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './index.css';
 import { SOURCE_KINDS, STANCES, pageLabel } from './types';
 import { Range, beginningOf, citedKey, passageOf } from './text';
-import { Book, Mark, Page, Touched, isEpub, openBook, touch } from './book';
+import { Book, Mark, Page, Touched, isEpub, linkAt, openBook, touch } from './book';
 import { Codebook, codesOf, isCode, keyOf, withCode, withoutCode } from './codes';
 import { Asked, Correct } from './Correct';
 import { Coding, MarkCodes } from './Picker';
@@ -279,7 +279,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
     <Selection box={box} gesture={gesture} geometry={geometry} color={color} selected={selected} onAdjust={adjust} onMark={mark}
       onCopy={(range) => copy(textOf(pages, range)).then((done) => setNotice(done ? 'Trecho copiado' : 'Não consegui copiar o trecho'))} />
   );
-  const touchedAt = (content: Page, x: number, y: number, scale: number) => { const t = touch(book!, content, x, y, 18 / scale); setTouched(t); setQueue(null); if (t) setSide('cited'); };
+  const touchedAt = (content: Page, x: number, y: number, scale: number) => { const t = touch(book!, content, x, y, 18 / scale); const to = t ? null : linkAt(content, x, y); if (to) go(...to, true); setTouched(t); setQueue(null); if (t) setSide('cited'); };
   const doubts = useMemo(() => citations.filter(doubtful), [citations]);
   const check = (ids: number[], at: number) => {
     const c = citations.find((o) => o.id === ids[at])!;

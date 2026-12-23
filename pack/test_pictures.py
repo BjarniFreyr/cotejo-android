@@ -8,6 +8,7 @@ import zipfile
 import zlib
 from pathlib import Path
 
+import looks
 import pictures
 from app.services import epub
 from tests import files
@@ -37,10 +38,14 @@ class TestPictures(unittest.TestCase):
             for i, (name, data) in enumerate(IMAGES.items()):
                 z.writestr(f"O/i/{name}", data, zipfile.ZIP_DEFLATED if i % 2 else zipfile.ZIP_STORED)
         self.file.write_bytes(out.getvalue())
-        self.texts = {p.num: p.text for p in epub.read_epub(self.file)["pages"]}
+        self.pages = epub.read_epub(self.file)["pages"]
+        self.texts = {p.num: p.text for p in self.pages}
+
+    def found(self):
+        return {num: page["pictures"] for num, page in looks.of(self.file, self.pages).items() if "pictures" in page}
 
     def test_each_one_is_where_the_book_has_it(self):
-        found = pictures.pictures(self.file, self.texts)
+        found = self.found()
         self.assertEqual(sorted(found), [1, 2])
         text = self.texts[1]
         said = [(text[p["at"]:p["at"] + 9], p["width"], p["height"], p.get("inline", False), p.get("alt", "")) for p in found[1]]
@@ -57,7 +62,7 @@ class TestPictures(unittest.TestCase):
     def test_the_bytes_are_where_it_says(self):
         raw = self.file.read_bytes()
         seen = []
-        for p in sum(pictures.pictures(self.file, self.texts).values(), []):
+        for p in sum(self.found().values(), []):
             start, length, compressed = p["data"]
             self.assertEqual(raw[start:start + 4], b"PK\x03\x04")
             begin = start + 30 + sum(struct.unpack_from("<HH", raw, start + 26))
@@ -66,9 +71,10 @@ class TestPictures(unittest.TestCase):
         self.assertEqual(set(seen), {IMAGES[n] for n in ("capa.png", "mapa do cais.jpg", "sinal.png", "letra.png", "desenho.svg")})
 
     def test_a_text_that_is_not_the_one_read_has_none(self):
-        self.assertEqual(list(pictures.pictures(self.file, {**self.texts, 1: "Outro texto."})), [2])
+        self.pages[0].text = "Outro texto."
+        self.assertEqual(list(self.found()), [2])
         self.file.write_bytes(b"not an EPUB")
-        self.assertEqual(pictures.pictures(self.file, self.texts), {})
+        self.assertEqual(self.found(), {})
 
     def test_the_size_of_each_kind(self):
         vp8x = b"RIFF\x00\x00\x00\x00WEBPVP8X" + bytes(8) + (799).to_bytes(3, "little") + (599).to_bytes(3, "little")

@@ -87,6 +87,19 @@ export interface Note {
 
 type Box = [x0: number, y0: number, x1: number, y1: number];
 
+/** How an EPUB wants a page to look: `pack/looks.py` says what each one is. Sizes are in `em`. */
+export interface Look {
+  kinds: {
+    size?: number;
+    align?: 'center' | 'right' | 'justify'; indent?: number; left?: number; right?: number; gap?: number; rule?: true; item?: string;
+    bold?: true; italic?: true; caps?: true; case?: string; color?: string; under?: true; strike?: true; up?: 'sup' | 'sub'; mono?: true; space?: number;
+  }[];
+  lines: [start: number, kind: number][];
+  runs: [start: number, end: number, kind: number][];
+  links: [start: number, end: number, page: number, offset: number][];
+  breaks: number[];
+}
+
 export interface PageContent {
   page_num: number;
   text: string;

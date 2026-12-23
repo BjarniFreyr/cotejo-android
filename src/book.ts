@@ -1,4 +1,4 @@
-import type { Citation, Note, OutlineEntry, PageContent } from './types';
+import type { Look, Citation, Note, OutlineEntry, PageContent } from './types';
 import type { Addresses } from './address';
 import { keyed } from './marks';
 import type { Picture } from './pictures';
@@ -25,9 +25,9 @@ interface Layout {
   /** The numbers that call the notes, which are not part of what the text says. */
   markers: [start: number, end: number][];
 }
-/** `address` is of an EPUB: what gives the places of Zotero, or null where no highlight can be made; `pictures`, too, and not in the first packages. */
-export type Page = Omit<PageContent, 'highlights'> & { highlights: Mark[]; layout?: Layout; address?: Addresses | null; pictures?: Picture[] };
-type PackedPage = { page_num: number; printed_page: string; text: string; highlights: Packed[]; words?: PageContent['words']; format?: PageContent['format']; address?: Addresses | null; pictures?: Picture[] } & Partial<Layout>;
+/** `address` is of an EPUB: what gives the places of Zotero, or null where no highlight can be made; `pictures` and `look`, too, and not in the first packages. */
+export type Page = Omit<PageContent, 'highlights'> & { highlights: Mark[]; layout?: Layout; address?: Addresses | null; pictures?: Picture[]; look?: Look };
+type PackedPage = { page_num: number; printed_page: string; text: string; highlights: Packed[]; words?: PageContent['words']; format?: PageContent['format']; address?: Addresses | null; pictures?: Picture[]; look?: Look } & Partial<Layout>;
 
 /** What `backend/app/services/tablet.py` of Stacks writes. */
 interface Bundle {
@@ -79,7 +79,7 @@ export async function openBook(file: Blob): Promise<Book> {
     ...data,
     sizes: isEpub(data) ? [] : data.pages.map((p) => ({ width: p.width!, height: p.height!, label: p.printed_page })),
     contents: data.pages.map((p, i) => ({
-      page_num: p.page_num, text: p.text, words: p.words ?? [], highlights: highlights[i], format: p.format ?? null, address: p.address, pictures: p.pictures, notes: notes.get(p.page_num) ?? [],
+      page_num: p.page_num, text: p.text, words: p.words ?? [], highlights: highlights[i], format: p.format ?? null, address: p.address, pictures: p.pictures, look: p.look, notes: notes.get(p.page_num) ?? [],
       // A page that was only looked at, without a text of its own, has no matrix.
       layout: p.format || p.matrix?.length ? { width: p.width ?? 0, height: p.height ?? 0, printed_page: p.printed_page, matrix: p.matrix ?? [], body: p.body!, holes: p.holes!, markers: p.markers! } : undefined,
     })),
@@ -103,4 +103,11 @@ export function touch(book: Book, page: Page, x: number, y: number, reach: numbe
   if (what && 'note' in what && what.note) return { note: what.note, citations: book.citations.filter((c) => c.note_id === what.note!.id), mark };
   if (what && 'citations' in what && what.citations) return { note: null, citations: what.citations, mark };
   return mark === null ? null : { note: null, citations: [], mark };
+}
+
+/** Where a link of the book leads, when a finger touches one: its page and the place in the text. */
+export function linkAt(page: Page, x: number, y: number): [page: number, offset: number] | null {
+  const word = page.look?.links.length ? wordAt(page, x, y, 6) : null;
+  const link = word && page.look!.links.find(([start, end]) => start < word[1] && end > word[0]);
+  return link ? [link[2], link[3]] : null;
 }
