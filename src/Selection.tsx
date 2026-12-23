@@ -1,0 +1,286 @@
+import { RefObject, useEffect, useRef, useState } from 'react';
+import type { Book, Page } from './book';
+import { Range, wordAt } from './text';
+import { COLORS, Kind, boxesIn } from './marks';
+
+const PRESS = 450; // ms: before Chrome's own long press, at 500
+const HANDLE = 44;
+const EDGE = 48; // how near the edge of the screen a selection scrolls the pages
+
+type Word = Page['words'][number];
+interface Found { page: Page; word: Word }
+
+/** A finger or a pen on the pages that may be selecting. A finger only selects after it holds still; until then it scrolls. */
+export interface Gesture {
+  id: number;
+  pen: boolean;
+  on: boolean;
+  /** What stays: the word where it began or, with a handle, the one at the other end. */
+  from: Found;
+  /** The word it is on. */
+  last: Found;
+  startX: number; startY: number;
+  /** When it touched, by the clock of the events. */
+  since: number;
+  x: number; y: number;
+  /** From the pointer to the place it means: a handle hangs under the text, and a pen may go under the line. */
+  dx: number; dy: number;
+  timer: number;
+}
+
+export interface Geometry { width: number; left: number; tops: number[]; pageAt: (y: number) => number; view: { width: number; height: number } }
+
+const rangeOf = ({ page, word }: Found): Range => [[page.page_num, word[0]], [page.page_num, word[1]]];
+const isBefore = (a: Found, b: Found) => a.page.page_num < b.page.page_num || (a.page === b.page && a.word[0] <= b.word[0]);
+const between = (a: Found, b: Found): Range => (isBefore(a, b) ? [rangeOf(a)[0], rangeOf(b)[1]] : [rangeOf(b)[0], rangeOf(a)[1]]);
+const same = (a: Range | null, b: Range) => !!a && a.flat().join() === b.flat().join();
+
+/** Choosing a passage with a finger or a pen, and the bar that says what to do with it. It is drawn over the pages, inside what scrolls. */
+export function Selection({ box, gesture, book, geometry, color, onMark, onCopy }: {
+  box: RefObject<HTMLDivElement | null>;
+  gesture: RefObject<Gesture | null>;
+  book: Book;
+  geometry: Geometry;
+  /** The last colour used, which underlining takes. */
+  color: string;
+  onMark: (range: Range, kind: Kind, color: string) => void;
+  onCopy: (range: Range) => void;
+}) {
+  const [chosen, setChosen] = useState<Range | null>(null);
+  const [moving, setMoving] = useState(false);
+  const bar = useRef<HTMLDivElement>(null);
+
+  const scaleOf = (page: Page) => geometry.width / book.sizes[page.page_num - 1].width;
+  const choose = (range: Range) => setChosen((old) => (same(old, range) ? old : range));
+
+  /** The word at a point of the screen. Once selecting, `g` keeps it on the line it is on, unless the pointer clearly left it. */
+  const find = (clientX: number, clientY: number, reach: number, g?: Gesture): Found | null => {
+    const el = box.current!;
+    const rect = el.getBoundingClientRect();
+    const [x, y] = [clientX - rect.left + el.scrollLeft - geometry.left, clientY - rect.top + el.scrollTop];
+    const page = book.contents[geometry.pageAt(y)];
+    if (g && Math.abs(page.page_num - g.from.page.page_num) > 1) { // Zotero takes two pages in a row, and no more
+      const by = Math.sign(page.page_num - g.from.page.page_num);
+      const next = book.contents[g.from.page.page_num - 1 + by];
+      const word = next.words.at(by > 0 ? -1 : 0);
+      return word ? { page: next, word } : null;
+    }
+    const scale = scaleOf(page);
+    const [px, py] = [x / scale, (y - geometry.tops[page.page_num - 1]) / scale];
+    if (g && g.last.page.page_num === page.page_num) {
+      const [, , , top, , bottom] = g.last.word;
+      const slack = 0.35 * (bottom - top);
+      if (py > top - slack && py < bottom + slack) {
+        const line = page.words.filter((w) => Math.min(w[5], bottom) - Math.max(w[3], top) > 0.5 * Math.min(w[5] - w[3], bottom - top));
+        return { page, word: wordAt({ ...page, words: line }, px, (top + bottom) / 2, Infinity)! };
+      }
+    }
+    const word = wordAt(page, px, py, reach / scale);
+    return word && { page, word };
+  };
+
+  const now = useRef({ find, choose, chosen, geometry, book, scaleOf });
+  now.current = { find, choose, chosen, geometry, book, scaleOf };
+
+  useEffect(() => { // not through React, whose listeners cannot stop the browser from scrolling
+    const el = box.current!;
+    let penSeen = -Infinity; // a hand resting near the pen touches the screen too
+    let ignored = false;
+    let scrolledAt = -Infinity;
+    let endedAt = -Infinity;
+    let frame = 0;
+
+    const drop = () => { clearTimeout(gesture.current?.timer); cancelAnimationFrame(frame); gesture.current = null; };
+    const follow = () => {
+      const g = gesture.current!;
+      const found = now.current.find(g.x + g.dx, g.y + g.dy, Infinity, g);
+      if (!found) return;
+      g.last = found;
+      now.current.choose(between(g.from, found));
+    };
+    const scroll = () => {
+      const g = gesture.current;
+      if (!g?.on) return;
+      frame = requestAnimationFrame(scroll);
+      const rect = el.getBoundingClientRect();
+      // Only towards an edge the pointer went to, or a line chosen near the edge would run away.
+      const speed = (at: number, began: number, low: number, high: number) => {
+        const past = at > high - EDGE ? at - (high - EDGE) : at < low + EDGE ? at - (low + EDGE) : 0;
+        return past && Math.sign(past) === Math.sign(at - began) && Math.abs(at - began) > 24 ? Math.max(-14, Math.min(14, past / 4)) : 0;
+      };
+      const [byX, byY] = [speed(g.x, g.startX, rect.left, rect.right), speed(g.y, g.startY, rect.top, rect.bottom)];
+      if (!byX && !byY) return;
+      const { scrollLeft, scrollTop } = el;
+      el.scrollBy(byX, byY);
+      if (el.scrollLeft !== scrollLeft || el.scrollTop !== scrollTop) follow();
+    };
+    const begin = () => {
+      const g = gesture.current!;
+      clearTimeout(g.timer);
+      g.on = true;
+      el.setPointerCapture(g.id); // the page under the finger may leave while the others scroll
+      setMoving(true);
+      frame = requestAnimationFrame(scroll);
+    };
+
+    const press = () => {
+      begin();
+      navigator.vibrate?.(15);
+      now.current.choose(rangeOf(gesture.current!.from));
+    };
+
+    const down = (e: PointerEvent) => {
+      const target = e.target as HTMLElement;
+      const pen = e.pointerType !== 'touch'; // a mouse does as a pen, so that it can be tried on a computer
+      if (e.pointerType === 'pen') penSeen = performance.now();
+      ignored = false;
+      endedAt = -Infinity;
+      if (e.button > 0 || target.closest('[data-bar]')) return;
+      ignored = !pen && (!!gesture.current?.pen || performance.now() - penSeen < 400);
+      if (ignored) return;
+      if (!pen && gesture.current) { // a second finger: it is a pinch, unless the first one is already selecting
+        if (!gesture.current.on) drop();
+        return;
+      }
+      drop();
+      const { find, chosen, book, geometry, scaleOf } = now.current;
+      const common = { id: e.pointerId, pen, startX: e.clientX, startY: e.clientY, since: e.timeStamp, x: e.clientX, y: e.clientY, timer: 0 };
+      const edge = target.closest<HTMLElement>('[data-edge]')?.dataset.edge;
+      if (edge && chosen) {
+        const wordOf = ([page, offset]: Range[0]): Found | null => {
+          const content = book.contents[page - 1];
+          const word = content.words.find((w) => w[0] <= offset && offset < w[1]);
+          return word ? { page: content, word } : null;
+        };
+        const ends = [wordOf(chosen[0]), wordOf([chosen[1][0], chosen[1][1] - 1])];
+        const [last, from] = edge === 'start' ? ends : [ends[1], ends[0]];
+        if (!last || !from) return;
+        const rect = el.getBoundingClientRect();
+        const scale = scaleOf(last.page);
+        const [x0, y0, x1, y1] = last.word.slice(2);
+        const x = rect.left - el.scrollLeft + geometry.left + (edge === 'start' ? x0 + 1 : x1 - 1) * scale;
+        const y = rect.top - el.scrollTop + geometry.tops[last.page.page_num - 1] + ((y0 + y1) / 2) * scale;
+        gesture.current = { ...common, on: false, from, last, dx: x - e.clientX, dy: y - e.clientY };
+        begin();
+        return;
+      }
+      if (!pen && (performance.now() - scrolledAt < 150 || Math.max(e.width, e.height) > 90)) return; // it stops the pages, or is a palm
+      let found = find(e.clientX, e.clientY, 24);
+      if (!found) return; // on the margin even a pen scrolls
+      const dy = pen ? -0.2 * (found.word[5] - found.word[3]) * scaleOf(found.page) : 0; // a stroke just under a line is meant for it
+      found = find(e.clientX, e.clientY + dy, 24) ?? found;
+      gesture.current = { ...common, on: false, from: found, last: found, dx: 0, dy };
+      gesture.current.timer = window.setTimeout(press, PRESS);
+    };
+    const move = (e: PointerEvent) => {
+      if (e.pointerType === 'pen') penSeen = performance.now(); // also when it is only near the screen
+      const g = gesture.current;
+      if (g?.id !== e.pointerId) return;
+      [g.x, g.y] = [e.clientX, e.clientY];
+      if (!g.on) {
+        const far = Math.hypot(g.x - g.startX, g.y - g.startY);
+        if (far < (g.pen ? 6 : 10)) return;
+        if (g.pen) begin();
+        else if (e.timeStamp - g.since >= PRESS) press(); // it did hold still, but a page being drawn kept the timer waiting
+        else return drop();
+      }
+      follow();
+    };
+    const up = (e: PointerEvent) => {
+      if (e.pointerType === 'pen') penSeen = performance.now();
+      const g = gesture.current;
+      if (g?.id !== e.pointerId) return;
+      if (g.on) endedAt = performance.now();
+      setMoving(false);
+      drop();
+    };
+
+    // The pointer events come first, so here it is already known what the touch is.
+    const keep = (e: TouchEvent) => { if (e.cancelable && gesture.current && (gesture.current.on || gesture.current.pen)) e.preventDefault(); };
+    const touched = (e: TouchEvent) => {
+      if (ignored || gesture.current?.on) e.preventDefault();
+      // A page that leaves the screen under the finger still gets its touches, and they no longer reach the box.
+      e.target?.addEventListener('touchmove', keep as EventListener, { passive: false });
+    };
+    const clicked = (e: Event) => {
+      if ((e.target as HTMLElement).closest('[data-bar]')) return;
+      if (performance.now() - endedAt < 400) return e.stopPropagation(); // the end of a selection is not a touch on a note
+      if (!now.current.chosen) return;
+      e.stopPropagation();
+      setChosen(null);
+    };
+    const scrolled = () => { scrolledAt = performance.now(); };
+    const menu = (e: Event) => e.preventDefault();
+
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
+    el.addEventListener('touchstart', touched, { passive: false });
+    el.addEventListener('touchmove', keep, { passive: false });
+    el.addEventListener('click', clicked, true);
+    el.addEventListener('scroll', scrolled);
+    el.addEventListener('contextmenu', menu);
+    return () => {
+      drop();
+      el.removeEventListener('pointerdown', down);
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
+      el.removeEventListener('touchstart', touched);
+      el.removeEventListener('touchmove', keep);
+      el.removeEventListener('click', clicked, true);
+      el.removeEventListener('scroll', scrolled);
+      el.removeEventListener('contextmenu', menu);
+    };
+  }, []);
+
+  const covers = chosen ? book.contents.slice(chosen[0][0] - 1, chosen[1][0]).flatMap((page) => {
+    const scale = scaleOf(page);
+    return boxesIn(page, chosen).map(([x0, y0, x1, y1]) => ({ left: geometry.left + x0 * scale, top: geometry.tops[page.page_num - 1] + y0 * scale, width: (x1 - x0) * scale, height: (y1 - y0) * scale }));
+  }) : [];
+  const [head, tail] = [covers[0], covers.at(-1)];
+
+  // Under the passage or over it, wherever it fits, so that the hand goes little; never outside the screen.
+  useEffect(() => {
+    const [el, b] = [box.current!, bar.current];
+    if (!b || !head || !tail) return;
+    const [low, high] = [el.scrollTop + 8, el.scrollTop + el.clientHeight - b.offsetHeight - 8];
+    const [under, over] = [tail.top + tail.height + HANDLE + 4, head.top - b.offsetHeight - 8];
+    // With no room for either, at the top: the end of a passage is what is most often adjusted.
+    b.style.top = `${Math.min(high, Math.max(low, under <= high ? under : over))}px`;
+    b.style.left = `${Math.max(el.scrollLeft + 8, Math.min(el.scrollLeft + el.clientWidth - b.offsetWidth - 8, (head.left + tail.left + tail.width) / 2 - b.offsetWidth / 2))}px`;
+    b.style.visibility = 'visible';
+  }, [chosen, moving, geometry.width, geometry.view]);
+
+  if (!chosen || !head || !tail) return null;
+  const mark = (kind: Kind, with_: string) => { onMark(chosen, kind, with_); setChosen(null); };
+  return (
+    <>
+      {covers.map((style, i) => <div key={i} data-chosen className="absolute pointer-events-none bg-[#1d5fb8] opacity-30" style={style} />)}
+      <Handle edge="start" x={head.left - HANDLE} y={head.top + head.height} />
+      <Handle edge="end" x={tail.left + tail.width} y={tail.top + tail.height} />
+      {!moving && (
+        <div ref={bar} data-bar role="toolbar" aria-label="Trecho escolhido" className="card absolute z-10 p-1.5 flex flex-wrap items-center gap-y-1 shadow-xl invisible" style={{ width: 'max-content', maxWidth: geometry.view.width - 16 }}>
+          {COLORS.map(([c, name]) => (
+            <button key={c} className="w-10 h-11 flex items-center justify-center" aria-label={`Destacar em ${name}`} onClick={() => mark('highlight', c)}>
+              <span className="w-7 h-7 rounded-full" style={{ background: c }} />
+            </button>
+          ))}
+          <button className="btn !text-sm h-11 ml-1.5" onClick={() => mark('underline', color)}><span className="border-b-[3px] pb-0.5" style={{ borderColor: color }}>Sublinhar</span></button>
+          <button className="btn !text-sm h-11 ml-1.5" onClick={() => { onCopy(chosen); setChosen(null); }}>Copiar</button>
+          <button className="btn !text-sm h-11 ml-1.5" onClick={() => setChosen(null)}>Cancelar</button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** It hangs outside the passage, so that those of a single word are not one over the other. */
+function Handle({ edge, x, y }: { edge: 'start' | 'end'; x: number; y: number }) {
+  return (
+    <div data-edge={edge} className={`absolute z-10 touch-none flex ${edge === 'start' ? 'justify-end' : ''}`} style={{ left: x, top: y, width: HANDLE, height: HANDLE }}>
+      <span className={`w-6 h-6 bg-[#1d5fb8] rounded-full shadow ${edge === 'start' ? 'rounded-tr-none' : 'rounded-tl-none'}`} />
+    </div>
+  );
+}

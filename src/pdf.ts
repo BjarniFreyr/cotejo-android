@@ -21,7 +21,7 @@ class Inside {
 /** Gives pdf.js the parts of the file it asks for, so a book of hundreds of megabytes is never whole in memory. */
 class Parts extends pdfjs.PDFDataRangeTransport {
   read = 0;
-  constructor(private file: File, private failed: (e: unknown) => void) { super(file.size, null); }
+  constructor(private file: Blob, private failed: (e: unknown) => void) { super(file.size, null); }
   async requestDataRange(begin: number, end: number) {
     try {
       const chunk = new Uint8Array(await this.file.slice(begin, end).arrayBuffer());
@@ -33,7 +33,7 @@ class Parts extends pdfjs.PDFDataRangeTransport {
   }
 }
 
-export async function openPdf(file: File, failed: (e: unknown) => void) {
+export async function openPdf(file: Blob, failed: (e: unknown) => void) {
   pdfjs.GlobalWorkerOptions.workerPort ??= new PdfWorker();
   const parts = new Parts(file, failed);
   const doc = await pdfjs.getDocument({
@@ -46,7 +46,7 @@ export async function openPdf(file: File, failed: (e: unknown) => void) {
 const MAX_PIXELS = 8_000_000; // of one page: a tablet has little memory for pictures
 
 /** Frees the images of a page, which are kept while it is near the screen so that a zoom does not decode them again. */
-export const letGo = (doc: PDFDocumentProxy, num: number) => { doc.getPage(num).then((page) => page.cleanup()).catch(() => {}); };
+export const letGo = async (doc: PDFDocumentProxy, num: number) => { try { (await doc.getPage(num)).cleanup(); } catch { /* the book was closed */ } };
 
 /** Draws a page in a canvas of its own. The function returned gives up. */
 export function draw(doc: PDFDocumentProxy, num: number, width: number, done: (canvas: HTMLCanvasElement, size: { width: number; height: number }, ms: number) => void, failed: (e: unknown) => void) {

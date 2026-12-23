@@ -1,28 +1,36 @@
-import { MouseEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { PageContent } from './types';
+import { MouseEvent, ReactNode, RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { COLOURS, Range, boxesOf, markerOf, onPage, passageOf } from './text';
-import type { Book, Touched } from './book';
+import type { Book, Page, Touched } from './book';
+import type { Shelved } from './store';
+import type { Geometry, Gesture } from './Selection';
 import { PDFDocumentProxy, draw, letGo } from './pdf';
 
 const GAP = 12;
 export type Target = { page: number; offset: number | null };
 type Size = Book['sizes'][number];
+type Place = NonNullable<Shelved['place']>;
 
 /** The pages, one under the other. Only those near the screen exist. */
-export function Pages({ doc, book, sizes, zoom, target, touched, onZoom, onSize, onPage: tell, onTouch, onDrawn }: {
+export function Pages({ doc, book, sizes, zoom, target, touched, start, onPlace, onZoom, onSize, onPage: tell, onTouch, onDrawn, over }: {
   doc: PDFDocumentProxy;
   book: Book | null;
   sizes: Size[];
   zoom: number;
   target: Target | null;
   touched: Touched | null;
+  /** Where the reading stopped, a third of the way down the screen. */
+  start: Place | null;
+  onPlace: (place: Place) => void;
   onZoom: (zoom: number) => void;
   /** A PDF opened alone only tells the size of a page when it is drawn. */
   onSize: (page: number, size: { width: number; height: number }) => void;
   onPage: (page: number) => void;
-  onTouch: (page: PageContent, x: number, y: number, scale: number) => void;
+  onTouch: (page: Page, x: number, y: number, scale: number) => void;
   onDrawn: (page: number, ms: number) => void;
+  /** What goes over the pages and scrolls with them. */
+  over: (box: RefObject<HTMLDivElement | null>, gesture: RefObject<Gesture | null>, geometry: Geometry) => ReactNode;
 }) {
+  const gesture = useRef<Gesture | null>(null);
   const box = useRef<HTMLDivElement>(null);
   const inner = useRef<HTMLDivElement>(null);
   const [view, setView] = useState({ width: 0, height: 0 });
@@ -47,7 +55,7 @@ export function Pages({ doc, book, sizes, zoom, target, touched, onZoom, onSize,
   };
 
   // The point that stays where it is on the screen when the size changes: under the fingers, or a third of the way down.
-  const held = useRef({ page: 0, part: 0, x: 0.5, atX: 0, atY: 0 });
+  const held = useRef({ page: 0, part: 0, x: 0.5, atX: 0, atY: start ? NaN : 0, ...start });
   const pinch = useRef<{ distance: number; ratio: number } | null>(null);
   const hold = (atX: number, atY: number) => {
     const el = box.current!;
@@ -56,7 +64,7 @@ export function Pages({ doc, book, sizes, zoom, target, touched, onZoom, onSize,
   };
   const heldTop = () => {
     const { page, part, atY } = held.current;
-    return tops[page] + part * ((tops[page + 1] ?? total) - tops[page]) - atY;
+    return tops[page] + part * ((tops[page + 1] ?? total) - tops[page]) - (Number.isNaN(atY) ? view.height / 3 : atY);
   };
   // Right after the size changes, the last scroll is of the old size: with it, the pages on the screen would be thrown away and drawn again.
   const top = scrolled.tops === tops ? scrolled.top : Math.max(0, heldTop());
@@ -79,7 +87,7 @@ export function Pages({ doc, book, sizes, zoom, target, touched, onZoom, onSize,
       return { distance: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY), x: (a.clientX + b.clientX) / 2 - rect.left, y: (a.clientY + b.clientY) / 2 - rect.top };
     };
     const start = (e: TouchEvent) => {
-      if (e.touches.length !== 2) return;
+      if (e.touches.length !== 2 || gesture.current?.on || gesture.current?.pen) return; // a hand that rests while the other selects
       e.preventDefault();
       const { distance, x, y } = between(e);
       now.current.hold(x, y);
@@ -131,19 +139,20 @@ export function Pages({ doc, book, sizes, zoom, target, touched, onZoom, onSize,
   };
 
   return (
-    <div ref={box} className="flex-1 min-h-0 min-w-0 overflow-auto relative touch-pan-x touch-pan-y [overflow-anchor:none]" onClick={tap}
-      onScroll={(e) => { setTop(e.currentTarget.scrollTop); if (!pinch.current) hold(view.width / 2, view.height / 3); }}>
+    <div ref={box} className="flex-1 min-h-0 min-w-0 overflow-auto relative touch-pan-x touch-pan-y overscroll-contain select-none [overflow-anchor:none]" onClick={tap}
+      onScroll={(e) => { setTop(e.currentTarget.scrollTop); if (!pinch.current) { hold(view.width / 2, view.height / 3); onPlace({ page: held.current.page, part: held.current.part }); } }}>
       <div ref={inner} className="relative" style={{ height: total, width: Math.max(width + 16, view.width) }}>
         {view.width > 0 && sizes.slice(first, last + 1).map((size, i) => (
           <Sheet key={first + i} doc={doc} num={first + i + 1} size={size} content={book?.contents[first + i]} book={book} width={width} top={tops[first + i]} onScreen={first + i >= seen[0] && first + i <= seen[1]} touched={touched} onSize={onSize} onDrawn={onDrawn} />
         ))}
+        {view.width > 0 && over(box, gesture, { width, left: Math.max(8, (Math.max(width + 16, view.width) - width) / 2), tops, pageAt, view })}
       </div>
     </div>
   );
 }
 
 function Sheet({ doc, num, size, content, book, width, top, onScreen, touched, onSize, onDrawn }: {
-  doc: PDFDocumentProxy; num: number; size: Size; content?: PageContent; book: Book | null; width: number; top: number; onScreen: boolean; touched: Touched | null;
+  doc: PDFDocumentProxy; num: number; size: Size; content?: Page; book: Book | null; width: number; top: number; onScreen: boolean; touched: Touched | null;
   onSize: (page: number, size: { width: number; height: number }) => void; onDrawn: (page: number, ms: number) => void;
 }) {
   const paper = useRef<HTMLDivElement>(null);
@@ -182,7 +191,7 @@ function Sheet({ doc, num, size, content, book, width, top, onScreen, touched, o
       <div ref={paper} className="w-full h-full" />
       {failed && <p className="absolute inset-0 text-black p-6">Não consegui desenhar esta página: {failed}</p>}
       {content?.highlights.map((h) => h.boxes?.map((b, i) => (
-        <Cover key={`h${h.id}-${i}`} box={b} scale={scale} style={h.kind === 'underline' ? { borderBottom: `2px solid ${h.color}` } : { background: h.color, opacity: h.kind === 'highlight' ? 0.4 : 0.2 }} />
+        <Cover key={`h${h.key}-${i}`} box={b} scale={scale} style={h.kind === 'underline' ? { borderBottom: `2px solid ${h.color}` } : { background: h.color, opacity: h.kind === 'highlight' ? 0.4 : 0.2 }} />
       )))}
       {content && book!.citations.map((c) => cover(passageOf(c), chosen.has(c.id) ? { background: COLOURS.passage, opacity: 0.3 } : { borderBottom: `1.5px ${c.confidence === 'low' && !c.review ? 'dashed' : 'solid'} ${COLOURS.passage}99` }, `c${c.id}-`))}
       {content?.notes.map((n) => cover(markerOf(n), { background: COLOURS.marker, opacity: n.id === touched?.note?.id ? 0.7 : 0.25 }, `m${n.id}-`))}

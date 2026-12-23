@@ -1,80 +1,101 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import { SOURCE_KINDS, STANCES, pageLabel } from './types';
 import type { Citation } from './types';
 import { beginningOf, citedKey, passageOf } from './text';
-import { Book, Touched, openBook, touch } from './book';
+import { Book, Mark, Touched, openBook, touch } from './book';
+import { Library, said } from './Library';
+import { COLORS, findMark, newKey, newMark, onText, savedOf, textOf, withChanges } from './marks';
 import { Pages, Target } from './Pages';
+import { Selection } from './Selection';
+import { watchVersions } from './pwa';
+import { Change, Saved, Shelved, allBooks, changesOf, fileOf, keepChange, setSetting, setting, updateBook } from './store';
 import { PDFDocumentProxy, openPdf } from './pdf';
 
-interface Opened { doc: PDFDocumentProxy; book: Book | null; name: string; warning: string; bytesRead: () => number; size: number; ms: number }
+interface Opened { doc: PDFDocumentProxy; book: Book | null; changes: Map<string, Change>; shelved: Shelved; warning: string; bytesRead: () => number; ms: number }
 
 const mb = (bytes: number) => `${(bytes / 2 ** 20).toFixed(1).replace('.', ',')} MB`;
-const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
+/** The clipboard proper may be refused. */
+async function copy(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const area = document.body.appendChild(Object.assign(document.createElement('textarea'), { value: text, className: 'fixed top-0 opacity-0' }));
+    area.select();
+    const done = document.execCommand('copy');
+    area.remove();
+    return done;
+  }
+}
+
+async function openShelved(shelved: Shelved): Promise<Opened> {
+  const start = performance.now();
+  const [pdf, pack, changes] = await Promise.all([fileOf(shelved.id, 'pdf'), shelved.packSize ? fileOf(shelved.id, 'stacks') : null, changesOf(shelved.id)]);
+  const book = pack && await openBook(pack);
+  const { doc, bytesRead } = await openPdf(pdf, (e) => alert(`Não consegui ler o PDF: ${said(e)}. Feche o livro e abra-o de novo.`));
+  if (book && book.sizes.length !== doc.numPages) {
+    doc.loadingTask.destroy();
+    throw new Error(`O pacote é de outro arquivo: tem ${book.sizes.length} páginas, e o PDF tem ${doc.numPages}.`);
+  }
+  const known = new Set(book?.contents.flatMap((p) => p.highlights.map((m) => m.key)));
+  const lost = book ? changes.filter((c) => c.was && !known.has(c.key)).length : 0;
+  const warning = [
+    book && book.file.size !== pdf.size && 'O PDF não é igual ao que o Stacks leu. As marcas podem estar fora do lugar.',
+    lost > 0 && `Você mudou ${lost === 1 ? 'um destaque que não está' : `${lost} destaques que não estão`} mais neste pacote. O que você fez continua guardado, mas não aparece.`,
+  ].filter(Boolean).join(' ');
+  return { doc, book, changes: new Map(changes.map((c) => [c.key, c])), shelved, bytesRead, warning, ms: performance.now() - start };
+}
 
 function App() {
   const [opened, setOpened] = useState<Opened | null>(null);
-  return opened ? <Reader opened={opened} onClose={() => { opened.doc.loadingTask.destroy(); setOpened(null); }} /> : <Choose onOpen={setOpened} />;
-}
-
-/** The files stay where they are: the page reads them only while it is open. */
-function Choose({ onOpen }: { onOpen: (o: Opened) => void }) {
-  const [pdf, setPdf] = useState<File | null>(null);
-  const [pack, setPack] = useState<File | null>(null);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const add = async (files: File[]) => {
-    setError('');
-    for (const f of files) { // by what is in them, as Android may change the names
-      try {
-        const start = new Uint8Array(await f.slice(0, 1024).arrayBuffer());
-        if (start[0] === 0x1f && start[1] === 0x8b) setPack(f);
-        else if (new TextDecoder('latin1').decode(start).includes('%PDF-')) setPdf(f);
-        else setError(`“${f.name}” não é um PDF nem um pacote do Stacks.`);
-      } catch (e) {
-        setError(`Não consegui ler “${f.name}”: ${said(e)}`);
-      }
-    }
-  };
-  const open = async () => {
-    setBusy(true);
-    setError('');
-    const start = performance.now();
+  const [wait, setWait] = useState(true);
+  const [problem, setProblem] = useState('');
+  const [update, setUpdate] = useState<(() => void) | null>(null);
+  const open = async (book: Shelved) => {
+    setWait(true);
+    setProblem('');
     try {
-      const book = pack && await openBook(pack);
-      const { doc, bytesRead } = await openPdf(pdf!, (e) => alert(`Perdi o acesso ao PDF: ${said(e)}. Abra-o de novo.`));
-      if (book && book.sizes.length !== doc.numPages) throw new Error(`O pacote é de outro arquivo: tem ${book.sizes.length} páginas, e o PDF tem ${doc.numPages}.`);
-      onOpen({ doc, book, name: pdf!.name, bytesRead, size: pdf!.size, ms: performance.now() - start, warning: book && book.file.size !== pdf!.size ? 'O PDF não é igual ao que o Stacks leu. As marcas podem estar fora do lugar.' : '' });
+      const o = await openShelved(book);
+      setOpened(o);
+      // Only a book that did open is opened again by itself, or a broken one would close the way to the others.
+      await updateBook(book.id, { opened: new Date().toISOString(), pages: o.doc.numPages });
+      await setSetting('reading', book.id);
     } catch (e) {
-      setError(said(e));
-      setBusy(false);
+      setProblem(`Não consegui abrir “${book.title}”: ${said(e)}`);
     }
+    setWait(false);
   };
-  return (
-    <main className="min-h-dvh flex items-center justify-center p-6">
-      <div className="card p-6 w-full max-w-md space-y-4 text-base">
-        <h1 className="title">Stacks no tablet: teste de leitura</h1>
-        <p className="text-muted text-sm">Escolha o PDF e o pacote <b>.stacks</b> do livro, juntos ou um de cada vez. Nada sai do tablet. Sem o pacote, o PDF abre sem as citações.</p>
-        <label className="btn btn-primary block text-center !py-3 !text-base cursor-pointer">Escolher arquivos
-          <input type="file" multiple className="sr-only" onChange={(e) => { add([...e.target.files!]); e.target.value = ''; }} />
-        </label>
-        <p className="text-sm break-words">PDF: {pdf ? `${pdf.name} (${mb(pdf.size)})` : <span className="text-muted">falta escolher</span>}</p>
-        <p className="text-sm break-words">Pacote: {pack ? `${pack.name} (${mb(pack.size)})` : <span className="text-muted">nenhum</span>}</p>
-        {error && <p className="error" role="alert">{error}</p>}
-        <button className="btn w-full !py-3 !text-base" disabled={!pdf || busy} onClick={open}>{busy ? 'Abrindo…' : 'Abrir'}</button>
-      </div>
-    </main>
-  );
+  useEffect(() => {
+    watchVersions((apply) => setUpdate(() => apply));
+    (async () => {
+      const id = await setting('reading');
+      const book = id && (await allBooks()).find((b) => b.id === id);
+      if (!book) return setWait(false);
+      await setSetting('reading', '');
+      await open(book);
+    })().catch(() => setWait(false)); // the library says what is wrong
+  }, []);
+  if (opened) return <Reader opened={opened} onClose={() => { setOpened(null); setSetting('reading', '').catch(() => {}); opened.doc.loadingTask.destroy(); }} />;
+  return wait ? <p className="min-h-dvh flex items-center justify-center text-muted text-base">Abrindo…</p> : <Library problem={problem} update={update} onOpen={open} />;
 }
 
 type Side = 'cited' | 'outline' | 'measures' | null;
 
 function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
-  const { doc, book } = opened;
+  const { doc, shelved } = opened;
+  const [changes, setChanges] = useState(opened.changes);
+  const pages = useMemo(() => withChanges(opened.book?.contents ?? [], changes), [opened, changes]);
+  const book = useMemo(() => opened.book && { ...opened.book, contents: pages }, [opened, pages]);
+  /** How each highlight was before it was changed, since the book was opened. */
+  const [past, setPast] = useState<{ key: string; before: Change | undefined; what: string }[]>([]);
+  const [trouble, setTrouble] = useState('');
+  const [color, setColor] = useState(COLORS[0][0]);
+  const [notice, setNotice] = useState('');
   const [sizes, setSizes] = useState(() => book?.sizes ?? Array.from({ length: doc.numPages }, () => ({ width: 595, height: 842, label: '' })));
-  const [zoom, setZoom] = useState(1);
-  const [page, setPage] = useState(1);
+  const [zoom, setZoom] = useState(shelved.zoom);
+  const [page, setPage] = useState((shelved.place?.page ?? 0) + 1);
   const [target, setTarget] = useState<Target | null>(null);
   const [back, setBack] = useState<number[]>([]);
   const [side, setSide] = useState<Side>(book ? 'cited' : null);
@@ -89,12 +110,52 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   const here = useMemo(() => (book?.citations ?? []).filter((c) => (c.start_page ? c.start_page <= page && page <= c.end_page : c.page_num === page)), [book, page]);
   const label = sizes[page - 1]?.label;
 
+  /** What is seen and what is kept change together. */
+  const put = (key: string, change: Change | undefined) => {
+    const next = new Map(changes);
+    if (change) next.set(key, change); else next.delete(key);
+    setChanges(next);
+    keepChange(shelved.id, key, change).then(() => setTrouble(''), (e) => setTrouble(`Não consegui guardar o destaque: ${said(e)}. Ele vai se perder se você fechar o livro.`));
+  };
+  /** A highlight becomes this, or goes away. Writing a comment is one step for undoing, however many letters it has. */
+  const change = (key: string, now: Saved | null, what: string) => {
+    const before = changes.get(key);
+    const last = past.at(-1);
+    if (what !== 'comment' || last?.what !== what || last.key !== key) setPast([...past, { key, before, what }]);
+    const was = before ? before.was : savedOf(pages, key);
+    put(key, was || now ? { book: shelved.id, key, was, now, at: new Date().toISOString() } : undefined);
+  };
+  const undo = () => { const { key, before } = past.at(-1)!; put(key, before); setPast(past.slice(0, -1)); };
+
+  // Where the reading is, kept a little after it changes, and at once when the program leaves the screen: Android may close it there.
+  const reading = useRef({ place: shelved.place, zoom: shelved.zoom, timer: 0 });
+  const keepPlace = () => {
+    clearTimeout(reading.current.timer);
+    const { place, zoom } = reading.current;
+    updateBook(shelved.id, { place, zoom }).catch(() => {});
+  };
+  const later = (what: Partial<Pick<Shelved, 'place' | 'zoom'>>) => {
+    clearTimeout(reading.current.timer);
+    Object.assign(reading.current, what, { timer: setTimeout(keepPlace, 600) });
+  };
+  useEffect(() => { later({ zoom }); }, [zoom]);
+  useEffect(() => {
+    const leave = () => { if (document.hidden) keepPlace(); };
+    document.addEventListener('visibilitychange', leave);
+    return () => { document.removeEventListener('visibilitychange', leave); keepPlace(); };
+  }, []);
+  useEffect(() => {
+    const timer = setTimeout(() => setNotice(''), 2500);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
   return (
     <div className="h-dvh flex flex-col text-base">
-      <header className="flex items-center gap-2 p-2 border-b border-line bg-card [&_.btn]:!py-2 [&_.btn]:!px-3 [&_.btn]:!text-sm">
+      <header className="flex flex-wrap items-center gap-2 p-2 border-b border-line bg-card [&_.btn]:!py-2 [&_.btn]:!px-3 [&_.btn]:!text-sm">
         <button className="btn" onClick={onClose}>Fechar</button>
         {back.length > 0 && <button className="btn btn-primary" onClick={() => { setTarget({ page: back[back.length - 1], offset: null }); setBack(back.slice(0, -1)); }}>← Voltar</button>}
-        <p className="flex-1 truncate text-sm text-muted">{book?.work.title ?? opened.name}</p>
+        {past.length > 0 && <button className="btn" aria-label="Desfazer a última mudança nos destaques" onClick={undo}>↶ Desfazer</button>}
+        <p className="flex-1 min-w-24 truncate text-sm text-muted" role="status">{notice || (book?.work.title ?? shelved.title)}</p>
         <button className="btn tabular-nums" onClick={() => { const n = Number(prompt(`Ir para a página do PDF (1 a ${doc.numPages})`)); if (n) go(Math.round(n)); }}>{label ? `p. ${label}` : 'PDF'} · {page}/{doc.numPages}</button>
         <button className="btn" aria-label="Diminuir" onClick={() => setZoom((z) => Math.max(0.5, z / 1.2))}>−</button>
         <button className="btn" aria-label="Aumentar" onClick={() => setZoom((z) => Math.min(4, z * 1.2))}>+</button>
@@ -103,16 +164,24 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
         <button className="btn" aria-pressed={side === 'measures'} onClick={() => show('measures')}>Medidas</button>
       </header>
       {opened.warning && <p className="error !my-0 !rounded-none">{opened.warning}</p>}
+      {trouble && <p className="error !my-0 !rounded-none" role="alert">{trouble}</p>}
       <div className="flex-1 min-h-0 flex landscape:flex-row portrait:flex-col">
-        <Pages doc={doc} book={book} sizes={sizes} zoom={zoom} target={target} touched={touched} onZoom={setZoom} onPage={setPage}
+        <Pages doc={doc} book={book} sizes={sizes} zoom={zoom} target={target} touched={touched} start={shelved.place} onPlace={(place) => later({ place })} onZoom={setZoom} onPage={setPage}
           onSize={(n, s) => setSizes((all) => (all[n - 1].width === s.width && all[n - 1].height === s.height ? all : all.with(n - 1, { ...s, label: '' })))}
           onDrawn={(n, ms) => { drawn.current.push({ page: n, ms }); }}
-          onTouch={(content, x, y, scale) => { const t = touch(book!, content, x, y, 18 / scale); setTouched(t); if (t) setSide('cited'); }} />
+          onTouch={(content, x, y, scale) => { const t = touch(book!, content, x, y, 18 / scale); setTouched(t); if (t) setSide('cited'); }}
+          over={(box, gesture, geometry) => book && (
+            <Selection box={box} gesture={gesture} book={book} geometry={geometry} color={color}
+              onMark={(range, kind, c) => { change(newKey(), newMark(pages, range, kind, c), 'add'); setColor(c); }}
+              onCopy={(range) => copy(textOf(pages, range)).then((done) => setNotice(done ? 'Trecho copiado' : 'Não consegui copiar o trecho'))} />
+          )} />
         {side && (
           <aside className="landscape:w-[360px] landscape:border-l portrait:h-[38%] portrait:border-t border-line bg-card overflow-y-auto p-4 shrink-0">
             {side === 'outline' ? book!.outline.map((o, i) => <button key={i} className="row block w-full text-left py-2 text-sm" style={{ paddingLeft: o.level * 12 }} onClick={() => go(o.page_num)}>{o.title}</button>)
               : side === 'measures' ? <Measures opened={opened} drawn={drawn.current} />
-              : touched ? <Detail book={book!} touched={touched} onGo={go} onChoose={(c) => setTouched(ofCitation(book!, c))} onClose={() => setTouched(null)} />
+              : touched ? <Detail book={book!} touched={touched}
+                  onMark={(key, what) => { change(key, what && { ...savedOf(pages, key)!, ...what }, what?.comment === undefined ? 'change' : 'comment'); if (what?.color) setColor(what.color); }}
+                  onGo={go} onChoose={(c) => setTouched(ofCitation(book!, c))} onClose={() => setTouched(null)} />
               : <List citations={here} onChoose={(c) => { setTouched(ofCitation(book!, c)); }} />}
           </aside>
         )}
@@ -143,20 +212,39 @@ function List({ citations, onChoose }: { citations: Citation[]; onChoose: (c: Ci
   );
 }
 
-function Detail({ book, touched: { citations, note, mark }, onGo, onChoose, onClose }: { book: Book; touched: Touched; onGo: (page: number, offset: number | null) => void; onChoose: (c: Citation) => void; onClose: () => void }) {
+type MarkChange = Partial<Pick<Mark, 'kind' | 'color' | 'comment'>> | null;
+
+function MarkForm({ mark, onChange }: { mark: Mark; onChange: (change: MarkChange) => void }) {
+  return (
+    <section className="border-l-4 pl-3 space-y-2" style={{ borderColor: mark.color }}>
+      <p className="text-xs text-muted">Seu destaque{mark.tags.length ? ` · ${mark.tags.join(', ')}` : ''}</p>
+      {mark.text && <p className="quote">{mark.text}</p>}
+      <div className="flex flex-wrap" role="group" aria-label="Cor">
+        {COLORS.map(([c, name]) => (
+          <button key={c} className="w-1/8 h-10 flex items-center justify-center" aria-label={`Mudar para ${name}`} aria-pressed={mark.color === c} onClick={() => mark.color !== c && onChange({ color: c })}>
+            <span className={`w-6 h-6 rounded-full ${mark.color === c ? 'outline-2 outline-offset-2 outline-white' : ''}`} style={{ background: c }} />
+          </button>
+        ))}
+      </div>
+      <textarea className="field !text-base" rows={3} aria-label="Comentário" placeholder="Comentário" value={mark.comment} onChange={(e) => onChange({ comment: e.target.value })} />
+      <div className="flex flex-wrap gap-2">
+        {onText(mark) && <button className="btn !py-2.5 !text-sm" onClick={() => onChange({ kind: mark.kind === 'underline' ? 'highlight' : 'underline' })}>{mark.kind === 'underline' ? 'Trocar por destaque' : 'Trocar por sublinhado'}</button>}
+        <button className="btn btn-danger !py-2.5 !text-sm" onClick={() => onChange(null)}>Excluir</button>
+      </div>
+    </section>
+  );
+}
+
+function Detail({ book, touched: { citations, note, mark: markKey }, onMark, onGo, onChoose, onClose }: { book: Book; touched: Touched; onMark: (key: string, change: MarkChange) => void; onGo: (page: number, offset: number | null) => void; onChoose: (c: Citation) => void; onClose: () => void }) {
+  const mark = markKey === null ? null : findMark(book.contents, markKey);
   const one = citations.length === 1 ? citations[0] : null;
   const same = one ? book.citations.filter((c) => c.id !== one.id && citedKey(c) === citedKey(one)) : [];
   const passage = one && passageOf(one);
   return (
     <div className="space-y-4">
       <button className="btn !py-2 !text-sm" onClick={onClose}>← Citações da página</button>
-      {mark && (
-        <section className="border-l-4 pl-3" style={{ borderColor: mark.color }}>
-          <p className="text-xs text-muted">Seu destaque{mark.tags.length ? ` · ${mark.tags.join(', ')}` : ''}</p>
-          <p className="quote">{mark.text}</p>
-          {mark.comment && <p className="text-sm mt-1 whitespace-pre-line">{mark.comment}</p>}
-        </section>
-      )}
+      {mark && <MarkForm key={mark.key} mark={mark} onChange={(what) => onMark(mark.key, what)} />}
+      {markKey !== null && !mark && <p className="text-sm text-muted">Destaque excluído.</p>}
       {citations.map((c) => <button key={c.id} className="row block w-full text-left" disabled={!!one} onClick={() => onChoose(c)}><Cited c={c} /></button>)}
       {note && (
         <section>
@@ -194,7 +282,7 @@ function Measures({ opened, drawn }: { opened: Opened; drawn: { page: number; ms
   const times = drawn.map((d) => d.ms).sort((a, b) => a - b);
   const slowest = drawn.reduce((a, b) => (b.ms > a.ms ? b : a), { page: 0, ms: 0 });
   const text = [
-    `Arquivo: ${mb(opened.size)}, ${opened.doc.numPages} páginas${opened.book ? `, ${opened.book.citations.length} citações` : ', sem pacote'}`,
+    `Arquivo: ${mb(opened.shelved.pdfSize)}, ${opened.doc.numPages} páginas${opened.book ? `, ${opened.book.citations.length} citações` : ', sem pacote'}`,
     `Abrir: ${(opened.ms / 1000).toFixed(1)} s`,
     `Lido do arquivo até agora: ${mb(opened.bytesRead())}`,
     times.length ? `Desenhar uma página: ${Math.round(times[times.length >> 1])} ms no meio, ${Math.round(slowest.ms)} ms na mais lenta (${slowest.page}); ${times.length} desenhadas` : '',
@@ -205,7 +293,7 @@ function Measures({ opened, drawn }: { opened: Opened; drawn: { page: number; ms
     <>
       <h2 className="title mb-2">Medidas</h2>
       <p className="text-sm whitespace-pre-line break-words select-text">{text}</p>
-      <button className="btn !py-2 !text-sm mt-3" onClick={() => navigator.clipboard?.writeText(text).then(() => setCopied('Copiado'), () => setCopied('Selecione o texto e copie')) ?? setCopied('Selecione o texto e copie')}>{copied || 'Copiar'}</button>
+      <button className="btn !py-2 !text-sm mt-3" onClick={() => copy(text).then((done) => setCopied(done ? 'Copiado' : 'Selecione o texto e copie'))}>{copied || 'Copiar'}</button>
     </>
   );
 }
