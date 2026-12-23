@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import { wait } from './browser';
-import { at, b, chosen, copied, fine, press, quote, text } from './setup';
+import { at, b, bar, began, chosen, copied, fine, handle, press, quote, scrolled, text } from './setup';
 
 test('highlights are made, changed, deleted and undone', async () => {
   const covers = (style: string) => b.run<number>(`[...document.querySelectorAll('[data-page="1"] > .mix-blend-multiply')].filter((e) => ${style}).length`);
@@ -46,5 +46,34 @@ test('a passage goes on to the next page, around the notes, and no further', asy
   expect(said).not.toContain('nobody calls');
   await b.drag(await at(12, 3, 2), [{ x: from.x, y: 606 }], { hold: 600, rest: 2500 });
   expect(await copied()).not.toContain('Running head 4');
+  fine();
+});
+
+test('a highlight that is touched shows where it is, and its handles change it', async () => {
+  const selected = () => b.run<number>('document.querySelectorAll("[data-selected]").length');
+  const pull = async (edge: 'start' | 'end', fromIndex: number, line: number, index: number) => {
+    const side = edge === 'start' ? 0.05 : 0.95;
+    const [from, own, to] = [await handle(edge), await at(6, fromIndex, 1, side), await at(line, index, 1, side)];
+    await b.drag(from, [{ x: from.x + to.x - own.x, y: from.y + to.y - own.y }]);
+  };
+  await b.drag(await at(6, 1), [await at(6, 3)], { hold: 600 });
+  await press('Destacar em verde');
+  expect(await selected()).toBe(0);
+  await b.tap(await at(6, 2));
+  expect(await selected()).toBe(1);
+  expect(await bar()).toBe(false);
+  await b.shot('selected');
+  await pull('end', 3, 7, 1);
+  expect(await quote()).toBe('6 is here only to fill the page with words Line 7');
+  expect(await selected()).toBe(2);
+  await pull('start', 1, 6, 4);
+  expect(await quote()).toBe('only to fill the page with words Line 7');
+  expect(await scrolled()).toBe(began);
+  await press('Desfazer');
+  await press('Desfazer');
+  expect(await quote()).toBe('6 is here');
+  // A touch elsewhere lets it go.
+  await b.tap(await at(12, 9));
+  expect(await selected()).toBe(0);
   fine();
 });

@@ -171,8 +171,9 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
           onDrawn={(n, ms) => { drawn.current.push({ page: n, ms }); }}
           onTouch={(content, x, y, scale) => { const t = touch(book!, content, x, y, 18 / scale); setTouched(t); if (t) setSide('cited'); }}
           over={(box, gesture, geometry) => book && (
-            <Selection box={box} gesture={gesture} book={book} geometry={geometry} color={color}
-              onMark={(range, kind, c) => { change(newKey(), newMark(pages, range, kind, c), 'add'); setColor(c); }}
+            <Selection box={box} gesture={gesture} book={book} geometry={geometry} color={color} selected={touched?.mark ? findMark(pages, touched.mark) : null}
+              onAdjust={(key, range) => { const { text, places } = newMark(pages, range, 'highlight', color); change(key, { ...savedOf(pages, key)!, text, places }, 'adjust'); }}
+              onMark={(range, kind, c) => { change(newKey(), newMark(pages, range, kind, c), 'add'); setColor(c); setTouched((t) => (t?.mark ? null : t)); }}
               onCopy={(range) => copy(textOf(pages, range)).then((done) => setNotice(done ? 'Trecho copiado' : 'Não consegui copiar o trecho'))} />
           )} />
         {side && (

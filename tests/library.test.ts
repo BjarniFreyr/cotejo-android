@@ -2,7 +2,7 @@ import { expect, test } from 'bun:test';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pack } from './book';
-import { add, address, at, b, fine, folder, go, library, press, settled, text } from './setup';
+import { add, address, at, b, fine, folder, go, handle, library, press, quote, settled, text } from './setup';
 
 const RED = 'rgb(255, 102, 102)';
 const YELLOW = 'rgb(255, 212, 0)';
@@ -41,6 +41,32 @@ test('a new package takes the place of the old one, and what was done here stays
   await settled();
   expect(await text()).toContain('2 destaques que não estão mais neste pacote');
   expect(await marks(RED)).toBe(1);
+  fine();
+});
+
+test('a highlight of Zotero can cover another passage, also after a new package', async () => {
+  const size = readFileSync(join(folder, 'book.pdf')).length;
+  const again = async () => {
+    await press('Fechar');
+    await library();
+    writeFileSync(join(folder, 'zotero.stacks'), pack(12, size, [[1, 6, 0, 3]]));
+    await add('zotero.stacks');
+    await press('An Invented Book');
+    await settled();
+  };
+  await again();
+  await b.tap(await at(6, 1));
+  const [from, own, to] = [await handle('end'), await at(6, 3, 1, 0.95), await at(6, 6, 1, 0.95)];
+  await b.drag(from, [{ x: from.x + to.x - own.x, y: from.y }]);
+  expect(await quote()).toBe('Line 6 is here only to fill');
+  await again();
+  expect(await marks(YELLOW)).toBe(1);
+  await b.tap(await at(6, 6));
+  expect(await quote()).toBe('Line 6 is here only to fill');
+  await press('Excluir');
+  expect(await marks(YELLOW)).toBe(0);
+  await press('Desfazer');
+  expect(await marks(YELLOW)).toBe(1);
   fine();
 });
 

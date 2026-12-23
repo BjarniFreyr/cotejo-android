@@ -105,8 +105,12 @@ function under(page: Page, boxes: Saved['places'][number]['boxes']) {
 /** The pages of the package with what was done here over them. */
 export function withChanges(pages: Page[], changes: Map<string, Change>): Page[] {
   const made = new Map<number, Mark[]>();
-  for (const { key, was, now } of changes.values()) {
-    if (was || !now) continue;
+  const there = new Set(pages.flatMap((p) => p.highlights.map((m) => m.key)));
+  // One of the package that now covers another passage is drawn as those made here.
+  const moved = ({ was, now }: Change) => !!now && (!was || JSON.stringify(was.places) !== JSON.stringify(now.places));
+  for (const change of changes.values()) {
+    const { key, now } = change;
+    if (!now || !moved(change) || (change.was && !there.has(key))) continue;
     const { places, ...about } = now;
     for (const { page, boxes } of places) if (pages[page - 1]) made.set(page, [...(made.get(page) ?? []), { ...about, id: 0, key, boxes, ...under(pages[page - 1], boxes) }]);
   }
@@ -116,10 +120,16 @@ export function withChanges(pages: Page[], changes: Map<string, Change>): Page[]
     const others = page.highlights.flatMap((m) => {
       const change = changes.get(m.key);
       if (!change) return m;
-      return change.now ? { ...m, kind: change.now.kind, color: change.now.color, comment: change.now.comment } : [];
+      return change.now && !moved(change) ? { ...m, kind: change.now.kind, color: change.now.color, comment: change.now.comment } : [];
     });
     return { ...page, highlights: [...others, ...own] };
   });
+}
+
+/** The passage of a highlight that is over text, on one page or two. */
+export function rangeOfMark(pages: Page[], key: string): Range | null {
+  const on = pages.flatMap((page) => page.highlights.filter((m) => m.key === key && onText(m) && m.start != null).map((m) => ({ page: page.page_num, m })));
+  return on.length ? [[on[0].page, on[0].m.start!], [on.at(-1)!.page, on.at(-1)!.m.end!]] : null;
 }
 
 export const findMark = (pages: Page[], key: string) => {
