@@ -63,6 +63,28 @@ export function scan(width: number, height: number, lines: number, bits: 1 | 8):
     `<</Length ${draw.length}>>stream\n${draw}\nendstream`]);
 }
 
+/**
+ * A page in layers, as some programs leave a scan: the grey of the ink, one half dark and the other lighter, at half the size, and over it a mask of
+ * one bit with `lines` upright lines, through which it is seen on white.
+ */
+export function layered(width: number, height: number, lines: number): Uint8Array {
+  const [w, h] = [width / 2, height / 2];
+  const ink = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) ink.fill(20, y * w, y * w + w / 2).fill(120, y * w + w / 2, (y + 1) * w);
+  const row = new Uint8Array(Math.ceil(width / 8)).fill(255);
+  for (let x = 0; x < width; x++) if (Math.floor((x * lines * 2) / width) % 2 === 1) row[x >> 3] &= ~(128 >> (x & 7));
+  const mask = new Uint8Array(row.length * height);
+  for (let y = 0; y < height; y++) mask.set(row, y * row.length);
+  const packed = (bytes: Uint8Array) => Buffer.from(deflateSync(bytes)).toString('hex') + '>';
+  const [a, b] = [packed(ink), packed(mask)];
+  const size = [PAGE.width, (PAGE.width * height) / width];
+  const draw = `${size[0]} 0 0 ${size[1]} 0 0 cm /I Do`;
+  return fileOf(['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Count 1/Kids[3 0 R]>>', `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${size[0]} ${size[1]}]/Resources<</XObject<</I 4 0 R>>>>/Contents 6 0 R>>`,
+    `<</Type/XObject/Subtype/Image/Width ${w}/Height ${h}/ColorSpace/DeviceGray/BitsPerComponent 8/Mask 5 0 R/Filter[/ASCIIHexDecode/FlateDecode]/Length ${a.length}>>stream\n${a}\nendstream`,
+    `<</Type/XObject/Subtype/Image/Width ${width}/Height ${height}/ImageMask true/BitsPerComponent 1/Filter[/ASCIIHexDecode/FlateDecode]/Length ${b.length}>>stream\n${b}\nendstream`,
+    `<</Length ${draw.length}>>stream\n${draw}\nendstream`]);
+}
+
 /** Where some words of a line are, as Zotero writes it. */
 export function inZotero(page: number, line: number, first: number, last: number) {
   const said = linesOf(page)[line];

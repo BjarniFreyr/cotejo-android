@@ -99,7 +99,7 @@ SOFTWARE.
 
 ======== pdfjs-dist/LICENSE
 
-(Changed in this program: in the worker, large images of one bit are not made smaller. See `wholeScans` in vite.config.ts.)
+(Changed in this program: in the worker, large images of one bit are not made smaller, and those in layers are made so by `src/ink.ts`. See `wholeScans` in vite.config.ts.)
 
 
                                  Apache License

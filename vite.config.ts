@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
@@ -32,7 +33,8 @@ const oneFile: Plugin = {
 
 /**
  * `openPdf` asks pdf.js to make the large images smaller. For images of one bit, as most scans in black and white, it does so by a way that leaves
- * the letters pale and saves no time: they stay whole, unless they are larger than a tablet can hold.
+ * the letters pale and saves no time: they stay whole, unless they are larger than a tablet can hold. For those in layers, whose letters are such an
+ * image, it takes most of the time of a page: `ink.ts` does the same faster.
  */
 const wholeScans: Plugin = {
   name: 'whole-scans',
@@ -42,11 +44,12 @@ const wholeScans: Plugin = {
     for (const [was, now] of [
       ['isOffscreenCanvasSupported && ImageResizer.needsToBeResized(drawWidth, drawHeight);', `isOffscreenCanvasSupported && (bpc > 1 || ${large('drawWidth', 'drawHeight')}) && ImageResizer.needsToBeResized(drawWidth, drawHeight);`],
       ['if (ImageResizer.needsToBeResized(width, height)) {', `if (${large('width', 'height')} && ImageResizer.needsToBeResized(width, height)) {`], // in `createMask`, whose images are all of one bit
+      ['  async _fillDownscaledRgba(dest, width, height) {\n', '  async _fillDownscaledRgba(dest, width, height) {\n    if (await inked(this, dest, width, height)) return;\n'],
     ]) {
       if (code.split(was).length !== 2) throw new Error(`pdf.js changed: see what became of “${was}”`)
       code = code.replace(was, () => now)
     }
-    return { code, map: null }
+    return { code: `import { inked } from ${JSON.stringify(resolve('src/ink.ts').replaceAll('\\', '/'))};\n${code}`, map: null }
   },
 }
 
