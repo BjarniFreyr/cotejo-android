@@ -9,9 +9,11 @@
     "test:pack": "uv run --frozen --project ../cotejo/backend python -m unittest discover -s pack -p \"test_*.py\"",
     "pack": "uv run --frozen --project ../cotejo/backend python pack",
     "koofr": "uv run --frozen --project ../cotejo/backend python pack/koofr.py",
-    "send": "uv run --frozen --project ../cotejo/backend python pack/send.py"
+    "send": "uv run --frozen --project ../cotejo/backend python pack/send.py",
+    "languages": "bun scripts/languages.ts"
   },
   "dependencies": {
+    "fzstd": "0.1.1",
     "pdfjs-dist": "^6.5.438",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

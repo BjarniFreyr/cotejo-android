@@ -10,6 +10,7 @@ import { Field } from './Lists';
 import { MANY, ORDERS, Order, arrange, progressOf, sizeOf } from './shelf';
 import { Zotero } from './Zotero';
 import { useSync } from './sync';
+import { forget, taken } from './translator';
 import { Shelved, allBooks, allChanges, allRequests, complete, dropFile, fileOf, forgetAnswered, idOf, isStuck, isWaiting, keepFile, kept, local, putBook, removeBook, restore, safetyCopy, setSetting, setting, updateBook } from './store';
 
 const mb = (bytes: number) => (bytes < 2 ** 30 ? `${(bytes / 2 ** 20).toFixed(1).replace('.', ',')} MB` : `${(bytes / 2 ** 30).toFixed(1).replace('.', ',')} GB`);
@@ -138,10 +139,10 @@ interface Pending {
   asked: number;
 }
 const NOTHING: Pending = { made: 0, waiting: 0, stuck: 0, asked: 0 };
-interface Shelf { books: Shelved[]; pending: Map<string, Pending>; /** The corrections of all the books, also of those that left. */ asked: number; order: Order; copied: string; since: number; total: number; used: number; free: number; safe: boolean }
+interface Shelf { books: Shelved[]; pending: Map<string, Pending>; /** The corrections of all the books, also of those that left. */ asked: number; order: Order; copied: string; since: number; total: number; used: number; free: number; safe: boolean; /** What the languages to translate take. */ languages: number }
 
 async function look(): Promise<Shelf> {
-  const [books, changes, requests, account, order, copied, edits = [], { usage = 0, quota = 0 }, safe] = await Promise.all([allBooks(), allChanges(), allRequests(), setting('account'), setting('order'), setting('copied'), setting('edits'), navigator.storage.estimate(), navigator.storage.persisted()]);
+  const [books, changes, requests, account, order, copied, edits = [], { usage = 0, quota = 0 }, safe, languages] = await Promise.all([allBooks(), allChanges(), allRequests(), setting('account'), setting('order'), setting('copied'), setting('edits'), navigator.storage.estimate(), navigator.storage.persisted(), taken().catch(() => 0)]);
   const pending = new Map(books.map((b) => [b.id, { ...NOTHING }]));
   const goes = new Set(books.filter((b) => b.attachment && account?.writes).map((b) => b.id));
   for (const c of changes) {
@@ -154,7 +155,7 @@ async function look(): Promise<Shelf> {
   const open = requests.filter((r) => !r.withdrawn);
   for (const r of open) { const of = pending.get(r.book); if (of) of.asked++; }
   const done = [...changes, ...requests, ...edits.map((e) => ({ at: new Date(e.at).toISOString() }))];
-  return { books, pending, asked: open.length, order: order ?? 'opened', copied: copied ?? '', since: done.filter((c) => c.at > (copied ?? '')).length, total: done.length, used: usage, free: quota - usage, safe };
+  return { books, pending, asked: open.length, order: order ?? 'opened', copied: copied ?? '', since: done.filter((c) => c.at > (copied ?? '')).length, total: done.length, used: usage, free: quota - usage, safe, languages };
 }
 
 /** Something of a book that waits. The sign says which way it goes. */
@@ -233,6 +234,9 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
       : made ? `${many(made, 'destaque feito aqui continua guardado, e volta', 'destaques feitos aqui continuam guardados, e voltam')} se você adicionar o livro de novo.` : '';
     if (await confirm({ title: `Excluir “${b.title}” do aparelho?`, said: [`Isto libera ${mb(sizeOf(b))}. No Zotero e no Cotejo, nada muda.`, ...(kept ? [kept] : [])], yes: 'Excluir do aparelho', danger: true })) run('Excluindo…', async () => { await removeBook(b.id); return []; });
   };
+  const forgetLanguages = async () => {
+    if (await confirm({ title: 'Apagar os idiomas baixados?', said: [`Isto libera ${mb(shelf!.languages)}. Para traduzir de novo, será preciso baixá-los outra vez.`], yes: 'Apagar os idiomas', danger: true })) run('Apagando…', async () => { await forget(); return []; });
+  };
   const copy = () => run('Preparando a cópia…', async () => {
     const file = await safetyCopy();
     const url = URL.createObjectURL(file);
@@ -286,6 +290,7 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
       {shelf && (
         <footer className="text-xs text-muted space-y-1">
           <p>{mb(shelf.used)} usados; {mb(shelf.free)} disponíveis para o leitor.</p>
+          {shelf.languages > 0 && <p className="flex flex-wrap items-center gap-2">Os idiomas para traduzir ocupam {mb(shelf.languages)}. <button className="btn" disabled={!!busy} onClick={forgetLanguages}>Apagar os idiomas</button></p>}
           {shelf.books.length > 0 && !shelf.safe && <p>O Android pode apagar os livros e os destaques se faltar espaço. Instale o leitor no aparelho para que isso não aconteça.</p>}
           <p>{navigator.serviceWorker?.controller ? 'Pronto para abrir sem internet' : 'Ainda não abre sem internet: espere um pouco, com internet'} · versão {document.documentElement.dataset.version}</p>
         </footer>

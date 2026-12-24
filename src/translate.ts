@@ -1,10 +1,10 @@
-// Translating a passage with the translator that Chrome has inside: the text does not leave the device, and there is no key. What is asked of it is
-// worked out as `translation.py` of Cotejo does, but for the context, which this translator does not take.
+// What is asked of the translator, as data: it has no page, database or network. It is worked out as `translation.py` of Cotejo does, but for the
+// context, which this translator does not take.
 import type { Page } from './book';
 import { textOf } from './marks';
 import type { Range } from './text';
 
-/** By the names Chrome gives them. The words are those of `LANGUAGE_WORDS`, in `engine.py` of Cotejo. */
+/** The words are those of `LANGUAGE_WORDS`, in `engine.py` of Cotejo. */
 export const LANGUAGES = {
   pt: ['português', 'que não uma para com dos como pelo são também sua mais foi ao das'],
   en: ['inglês', 'the of and to that was with for his were which from had by not'],
@@ -25,6 +25,8 @@ export interface Asked {
   text: string;
   /** The one it is in, when it is only one or a few words: alone, they say little. */
   sentence: string;
+  /** Where in the sentence they are. */
+  at: [start: number, end: number];
   /** What it seems to be in, or null. */
   from: Language | null;
 }
@@ -40,13 +42,16 @@ const END = /[.!?][”’"]?\d{0,3}\s+(?=[“"‘(]?[A-ZÀ-Ý])/g;
 const SHORT = /\b(?:p|pp|al|cf|ed|org|n|v|vol|[A-Z])\.\s*$/;
 const MOST = 400; // characters on each side: the text of a PDF does not always have a full stop
 /** The sentence that holds a stretch, as `_sentence_around` of Cotejo. */
-function sentenceAround(text: string, start: number, end: number): string {
+function sentenceAround(text: string, start: number, end: number): [start: number, end: number] {
   const begins = [...text.slice(0, start).matchAll(END)].map((m) => m.index + m[0].length).filter((at) => !SHORT.test(text.slice(0, at)));
   const after = [...text.slice(end).matchAll(END)][0];
   let [a, b] = [begins.at(-1) ?? 0, after ? end + after.index + 1 : text.length];
   if (start - a > MOST) a = text.indexOf(' ', start - MOST) + 1;
   if (b - end > MOST) b = text.lastIndexOf(' ', end + MOST);
-  return text.slice(Math.min(a, start), Math.max(b, end)).trim();
+  [a, b] = [Math.min(a, start), Math.max(b, end)];
+  while (/\s/.test(text[a]) && a < start) a++;
+  while (/\s/.test(text[b - 1]) && b > end) b--;
+  return [a, b];
 }
 
 const inside = (at: number, [a, b]: readonly [number, number]) => a <= at && at < b;
@@ -57,7 +62,7 @@ export function askedOf(pages: Page[], range: Range, epub: boolean): Asked {
   const [page, final] = [pages[first - 1], pages[last - 1]];
   const few = (text: string) => text.split(/\s+/).length <= FEW_WORDS && [...text].some((c) => !MARKS.includes(c));
   let raw = textOf(pages, range);
-  if (!few(raw)) return { text: raw, sentence: '', from: seems(raw) ?? seems(page.text) };
+  if (!few(raw)) return { text: raw, sentence: '', at: [0, 0], from: seems(raw) ?? seems(page.text) };
 
   // Half of a word that two lines split means nothing: the other half goes with it.
   if (/[-\xad\u2010]\s*$/.test(final.text.slice(0, end))) end += /^\s*\S*/.exec(final.text.slice(end))![0].length;
@@ -85,70 +90,42 @@ export function askedOf(pages: Page[], range: Range, epub: boolean): Asked {
   while (MARKS.includes(raw[a])) a++;
   while (MARKS.includes(raw[b - 1])) b--;
   const text = raw.slice(a, b);
-  const sentence = sentenceAround(whole, left.length + a, left.length + b);
-  return { text, sentence: sentence === text || [...sentence].filter((c) => !MARKS.includes(c)).join('') === [...text].filter((c) => !MARKS.includes(c)).join('') ? '' : sentence, from: seems(sentence) ?? seems(whole) ?? seems(page.text) };
+  const [from, to] = sentenceAround(whole, left.length + a, left.length + b);
+  const sentence = whole.slice(from, to);
+  const bare = (t: string) => [...t].filter((c) => !MARKS.includes(c)).join('');
+  const alone = bare(sentence) === bare(text);
+  return { text, sentence: alone ? '' : sentence, at: alone ? [0, 0] : [left.length + a - from, left.length + b - from], from: seems(sentence) ?? seems(whole) ?? seems(page.text) };
 }
 
-// --------------------------------------------------------------------------- the translator of Chrome
+/** English is in the middle of any two others: there is no translator from one to the other. */
+export const stepsOf = (from: Language, to: Language) => (from === 'en' || to === 'en' ? [from + to] : [`${from}en`, `en${to}`]);
 
-interface Pair { sourceLanguage: string; targetLanguage: string }
-interface Translator { translate: (text: string) => Promise<string>; destroy: () => void }
-interface Translators {
-  availability: (pair: Pair) => Promise<'unavailable' | 'downloadable' | 'downloading' | 'available'>;
-  create: (options: Pair & { monitor: (m: EventTarget) => void }) => Promise<Translator>;
-}
-const translators = () => (self as unknown as { Translator?: Translators }).Translator;
-
-/**
- * Whether it can translate now. `absent` is a browser without a translator, `silent` one that does not answer, and `unavailable` a device, or two
- * languages, that it does not serve. Chrome says `downloadable` of all it has not translated here before, even if it has the languages.
- */
-export type Readiness = 'absent' | 'silent' | 'unavailable' | 'downloadable' | 'downloading' | 'available';
-const PATIENCE = 8000; // ms
-
-let held: { pair: string; made: Promise<Translator>; done: boolean } | null = null; // one only, as each takes memory
-const pairOf = (from: Language, to: Language) => `${from}-${to}`;
-
-export async function readiness(from: Language, to: Language): Promise<Readiness> {
-  const all = translators();
-  if (!all) return 'absent';
-  if (held?.pair === pairOf(from, to)) return held.done ? 'available' : 'downloading';
-  let timer = 0;
-  const silent = new Promise<'silent'>((then) => { timer = window.setTimeout(() => then('silent'), PATIENCE); });
-  try {
-    return await Promise.race([all.availability({ sourceLanguage: from, targetLanguage: to }), silent]);
-  } catch {
-    return 'unavailable';
-  } finally {
-    clearTimeout(timer);
+const BIT = 350; // characters
+const TITLE = /\b(?:Mrs?|Ms|Dr|St|Sr|Sra|Mme|Hr|Fr|Prof|No|Nr|fig)\.\s*$/; // a full stop after these ends nothing either
+/** A long passage goes some sentences at a time, so that the beginning can be read while the rest comes. */
+export function bitsOf(text: string): string[] {
+  const bits: string[] = [];
+  let from = 0;
+  for (const at of [...[...text.matchAll(END)].map((m) => m.index + m[0].length).filter((at) => !SHORT.test(text.slice(0, at)) && !TITLE.test(text.slice(0, at))), text.length]) {
+    if (at - from < BIT && at < text.length) continue;
+    bits.push(text.slice(from, at).trim());
+    from = at;
   }
+  return bits.filter(Boolean);
 }
 
-const heard = new Set<(part: number) => void>();
-/** Says how much of the languages has come, from 0 to 1, until what it gives is called. */
-export const onDownload = (then: (part: number) => void) => { heard.add(then); return () => { heard.delete(then); }; };
-
-/** Where a language has to come from the internet, this only works right after a touch. */
-export function translatorOf(from: Language, to: Language): Promise<Translator> {
-  const pair = pairOf(from, to);
-  if (held?.pair === pair) return held.made;
-  held?.made.then((t) => t.destroy(), () => {});
-  const made = translators()!.create({ sourceLanguage: from, targetLanguage: to, monitor: (m) => m.addEventListener('downloadprogress', (e) => heard.forEach((then) => then((e as ProgressEvent).loaded))) });
-  const mine = { pair, made, done: false };
-  held = mine;
-  made.then(() => { mine.done = true; }, () => { if (held === mine) held = null; });
-  return made;
-}
-
-/** A device may take less at once than there is to translate: then it goes in two, between sentences where there are any. */
-export async function translate(translator: Translator, text: string): Promise<string> {
-  try {
-    return (await translator.translate(text)).trim();
-  } catch (e) {
-    if ((e as Error).name !== 'QuotaExceededError' || text.length < 200) throw e;
-    const half = text.length / 2;
-    const cuts = [...text.matchAll(END)].map((m) => m.index + m[0].length);
-    const cut = cuts.length ? cuts.reduce((a, b) => (Math.abs(b - half) < Math.abs(a - half) ? b : a)) : text.lastIndexOf(' ', half) + 1 || Math.round(half);
-    return `${await translate(translator, text.slice(0, cut).trim())} ${await translate(translator, text.slice(cut).trim())}`;
-  }
+const SAFE: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;' };
+const safe = (text: string) => text.replace(/[&<>]/g, (c) => SAFE[c]);
+const REAL: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", '#39': "'", nbsp: ' ' };
+/** The sentence with the word in bold: the translator keeps the bold on what the word became, and so says what it means there. */
+export const marked = (sentence: string, [a, b]: [number, number]) => `${safe(sentence.slice(0, a))}<b>${safe(sentence.slice(a, b))}</b>${safe(sentence.slice(b))}`;
+/** What came back, in stretches, and those of the word together; they are empty if it became nothing of its own, as many small words do. */
+export function unmarked(html: string): { word: string; sentence: { text: string; on: boolean }[] } {
+  let on = false;
+  const sentence = html.split(/(<\/?b>)/).flatMap((bit) => {
+    if (bit === '<b>' || bit === '</b>') { on = bit === '<b>'; return []; }
+    const text = bit.replace(/<[^>]*>/g, '').replace(/&(#39|\w+);/g, (all, name) => REAL[name] ?? all);
+    return text ? [{ text, on: on && !!text.trim() }] : [];
+  });
+  return { sentence, word: sentence.filter((s) => s.on).map((s) => s.text.trim()).join(' … ').replace(/^[\s.,;:!?]+|[\s.,;:!?]+$/g, '') };
 }

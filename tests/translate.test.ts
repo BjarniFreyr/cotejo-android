@@ -1,7 +1,7 @@
 // What is asked of the translator, as data: no browser here.
 import { expect, test } from 'bun:test';
 import type { Page } from '../src/book';
-import { askedOf, seems, translate } from '../src/translate';
+import { askedOf, bitsOf, marked, seems, stepsOf, unmarked } from '../src/translate';
 
 const page = (text: string, num = 1, layout: Partial<{ body: [number, number]; holes: [number, number][]; markers: [number, number][] }> = {}) =>
   ({ page_num: num, printed_page: '', text, words: [], notes: [], highlights: [], layout: { body: [0, text.length], holes: [], markers: [], ...layout } }) as unknown as Page;
@@ -22,13 +22,13 @@ test('a language is told by its small words, and only without a doubt', () => {
 });
 
 test('a word goes without the comma after it, and with its sentence', () => {
-  expect(ask([page(GERMAN)], 'aufgehoben,')).toEqual({ text: 'aufgehoben', sentence: 'Die Zensur wurde erst im Jahre 1848 aufgehoben, doch die Theater blieben überwacht.', from: 'de' });
+  expect(ask([page(GERMAN)], 'aufgehoben,')).toMatchObject({ text: 'aufgehoben', sentence: 'Die Zensur wurde erst im Jahre 1848 aufgehoben, doch die Theater blieben überwacht.', from: 'de' });
   expect(ask([page(GERMAN)], 'überwacht.').sentence).toBe('Die Zensur wurde erst im Jahre 1848 aufgehoben, doch die Theater blieben überwacht.');
   expect(ask([page(GERMAN)], 'Der Vorhang fiel.').sentence).toBe(''); // it is the sentence already
 });
 
 test('a longer passage goes as it is', () => {
-  expect(ask([page(GERMAN)], 'doch die Theater\nblieben überwacht')).toEqual({ text: 'doch die Theater blieben überwacht', sentence: '', from: 'de' });
+  expect(ask([page(GERMAN)], 'doch die Theater\nblieben überwacht')).toMatchObject({ text: 'doch die Theater blieben überwacht', sentence: '', from: 'de' });
 });
 
 test('half of a word that two lines split goes with the other half', () => {
@@ -60,11 +60,26 @@ test('the number of a note is not in the sentence', () => {
   expect(ask([page(text, 1, { markers: [[at, at + 1]] })], 'house').sentence).toBe('The manager of the house was not there.');
 });
 
-test('what is too much at once goes in parts, cut between sentences', async () => {
-  const asked: string[] = [];
-  const small = { destroy() {}, async translate(text: string) { if (text.length > 260) throw Object.assign(new Error(), { name: 'QuotaExceededError' }); asked.push(text); return text.toUpperCase(); } };
-  const text = Array.from({ length: 12 }, (_, i) => `The curtain fell for the ${i}th time that night.`).join(' ');
-  expect(await translate(small, text)).toBe(text.toUpperCase());
-  expect(asked.length).toBeGreaterThan(1);
-  expect(asked.every((t) => t.startsWith('The') && t.endsWith('.'))).toBe(true);
+test('a long passage goes some sentences at a time, and loses nothing', () => {
+  const text = Array.from({ length: 30 }, (_, i) => `The curtain fell for the ${i}th time, as Mr. J. Someone said (p. 12).`).join(' ');
+  const bits = bitsOf(text);
+  expect(bits.length).toBeGreaterThan(3);
+  expect(bits.join(' ')).toBe(text);
+  expect(bits.every((t) => t.startsWith('The') && t.endsWith('.'))).toBe(true);
+  expect(bitsOf('house')).toEqual(['house']);
+});
+
+test('between two languages that are not English, it goes through it', () => {
+  expect(stepsOf('en', 'pt')).toEqual(['enpt']);
+  expect(stepsOf('de', 'en')).toEqual(['deen']);
+  expect(stepsOf('de', 'pt')).toEqual(['deen', 'enpt']);
+});
+
+test('the word goes in bold, and what is bold when it comes back is what it means', () => {
+  const { sentence, at } = ask([page('The curtain fell. Smith & Sons <sold> the house to the manager, that was not there.')], 'house');
+  expect(sentence.slice(...at)).toBe('house');
+  expect(marked(sentence, at)).toBe('Smith &amp; Sons &lt;sold&gt; the <b>house</b> to the manager, that was not there.');
+  expect(unmarked('Smith &amp; Sons vendeu a <b>casa,</b> ao &quot;gerente&quot;.')).toEqual({ word: 'casa', sentence: [{ text: 'Smith & Sons vendeu a ', on: false }, { text: 'casa,', on: true }, { text: ' ao "gerente".', on: false }] });
+  expect(unmarked('O <b>fechou</b> a casa <b>de vez</b>.').word).toBe('fechou … de vez');
+  expect(unmarked('Ele <b></b>saiu.')).toEqual({ word: '', sentence: [{ text: 'Ele ', on: false }, { text: 'saiu.', on: false }] });
 });

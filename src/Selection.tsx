@@ -243,6 +243,7 @@ export function Selection({ box, gesture, geometry, color, selected, onBegin, on
       if (e.pointerType === 'pen') penSeen = performance.now();
       const g = gesture.current;
       if (g?.id !== e.pointerId) return;
+      if (!g.on && e.type === 'pointerup' && e.timeStamp - g.since >= PRESS) press(); // the same, of a finger that has already left
       if (g.on) endedAt = performance.now();
       if (g.of && g.range && !same(g.of.range, g.range)) now.current.onAdjust(g.of, g.range);
       setAdjusted(null);

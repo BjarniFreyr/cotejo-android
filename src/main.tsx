@@ -22,6 +22,7 @@ import { usePhone } from './phone';
 import { Selected, Selection } from './Selection';
 import { Toast } from './Toast';
 import { Translation } from './Translation';
+import { restHidden } from './translator';
 import { LARGEST, SMALLEST, Theme, View } from './View';
 import { watchVersions } from './pwa';
 import { ALL_MARKS, NO_CODE, finder } from './search';
@@ -495,6 +496,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
     nowReading(shelved.id);
     return () => { gone.current = true; stop(); nowReading(''); };
   }, []);
+  useEffect(restHidden, []);
   const enlarge = (to: number) => setZoom(Math.min(LARGEST, Math.max(SMALLEST, to)));
   const waiting = useMemo(() => [...changes.values()].filter(isWaiting).length + library.edits.length, [changes, library.edits]);
   const stuck = useMemo(() => [...changes.values()].filter(isStuck).length, [changes]);

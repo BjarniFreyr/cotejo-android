@@ -67,3 +67,16 @@ test('a pen chooses as it goes, just under the line too, and does not scroll', a
   expect(await scrolled()).toBeGreaterThan(100);
   fine();
 });
+
+test('a finger that held still selects, even if the page was too busy to see it before it left', async () => {
+  const p = await at(6, 2);
+  await b.touch('touchStart', [p]);
+  await wait(100);
+  const busy = b.run('void ((end) => { while (performance.now() < end); })(performance.now() + 900)');
+  await wait(650);
+  const left = b.touch('touchEnd', []);
+  await Promise.all([busy, left]);
+  await b.until('the bar', bar);
+  expect(await chosen()).toBe(1);
+  fine();
+});

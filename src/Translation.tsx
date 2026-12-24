@@ -2,19 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Page } from './book';
 import { setSetting, setting } from './store';
 import type { Range } from './text';
-import { ALL, LANGUAGES, LONGEST, Language, askedOf, onDownload, readiness, translate, translatorOf } from './translate';
+import { ALL, LANGUAGES, LONGEST, Language, askedOf, bitsOf, marked, unmarked } from './translate';
+import { Failed, bring, isBringing, missing, onDownload, translate } from './translator';
 
-/** `ask` is that the languages have to come from the internet, which Chrome only does after a touch, and the user may not want now. */
-type Step = 'waiting' | 'ask' | 'loading' | 'done' | 'which' | 'same' | 'long' | 'absent' | 'silent' | 'unavailable' | 'failed';
+/** `ask` is that the languages have to come from the internet, and they are large: the user may not want it now. */
+type Step = 'waiting' | 'ask' | 'bringing' | 'done' | 'which' | 'same' | 'long' | 'failed';
 const nameOf = (l: Language) => LANGUAGES[l][0];
 
 const WHY: Partial<Record<Step, string>> = {
   which: 'Não reconheci o idioma do trecho. Escolha-o acima.',
   long: 'O trecho é longo demais para traduzir de uma vez. Escolha um menor.',
-  absent: 'Este navegador não tem tradutor. No Android, ele vem no Chrome a partir da versão 161: veja se há atualização na Play Store.',
-  silent: 'O tradutor do Chrome não respondeu. Tente de novo daqui a pouco.',
-  unavailable: 'O Chrome não oferece esta tradução neste aparelho agora. Pode ser o aparelho, falta de espaço, ou a Economia de dados ligada fora do Wi-Fi.',
-  failed: 'Não consegui traduzir. Se os idiomas ainda não foram baixados, é preciso internet.',
 };
 
 /** The translation of what is chosen, in the place of its bar: the passage stays chosen, and closing this brings the bar back. */
@@ -23,47 +20,61 @@ export function Translation({ pages, range, epub, onCopy, onClose }: { pages: Pa
   const [from, setFrom] = useState(asked.from);
   const [into, setInto] = useState<Language | null>(null); // until it is known what was chosen last time
   const [step, setStep] = useState<Step>('waiting');
-  const [part, setPart] = useState<number | null>(null);
-  const [said, setSaid] = useState<string[]>([]);
+  const [part, setPart] = useState(0);
+  const [size, setSize] = useState(0);
+  const [why, setWhy] = useState('');
+  const [said, setSaid] = useState('');
+  const [sentence, setSentence] = useState<ReturnType<typeof unmarked>['sentence']>([]); // that of a word
   const turn = useRef(0); // what an earlier choice of languages still brings is not shown
 
   useEffect(() => { setting('translateInto').catch(() => undefined).then((l) => setInto(l ?? 'pt')); }, []);
   useEffect(() => onDownload(setPart), []);
   useEffect(() => () => { turn.current = -1; }, []);
 
-  const run = async (from: Language, into: Language, mine: number) => {
-    const still = () => turn.current === mine;
-    setStep('loading');
-    try {
-      const translator = await translatorOf(from, into);
-      for (const text of [asked.text, asked.sentence].filter(Boolean)) {
-        if (!still()) return;
-        const one = await translate(translator, text);
-        if (still()) setSaid((all) => [...all, one]);
-      }
-      if (still()) setStep('done');
-    } catch (e) {
-      const { name } = e as Error;
-      if (still()) setStep(name === 'NotAllowedError' ? 'ask' : name === 'NotSupportedError' ? 'unavailable' : 'failed');
-    }
-  };
-  const begin = async () => {
+  /** `coming` is that the user asked for what is missing. */
+  const begin = async (coming = false) => {
     if (!into) return;
     const mine = ++turn.current;
-    setSaid([]);
-    setPart(null);
+    const still = () => turn.current === mine;
+    setSaid('');
+    setSentence([]);
+    setPart(0);
     if (asked.text.length > LONGEST) return setStep('long');
     if (!from) return setStep('which');
     if (from === into) return setStep('same');
     setStep('waiting');
-    const ready = await readiness(from, into);
-    if (turn.current !== mine) return;
-    if (ready === 'available' || ready === 'downloading') run(from, into, mine);
-    else setStep(ready === 'downloadable' ? 'ask' : ready);
+    try {
+      const already = coming || isBringing(); // asked first: it may end while what is missing is counted
+      const left = await missing(from, into);
+      if (!still()) return;
+      if (left && !already) { setSize(left); setStep('ask'); return; }
+      if (left) {
+        setStep('bringing');
+        await bring(from, into);
+        if (!still()) return;
+        setStep('waiting');
+      }
+      if (asked.sentence) {
+        const { word, sentence } = unmarked(await translate(from, into, marked(asked.sentence, asked.at), true));
+        const alone = word || await translate(from, into, asked.text);
+        if (!still()) return;
+        setSaid(alone);
+        setSentence(sentence);
+      } else for (const bit of bitsOf(asked.text)) {
+        const one = await translate(from, into, bit);
+        if (!still()) return;
+        setSaid((all) => (all ? `${all} ${one}` : one));
+      }
+      setStep('done');
+    } catch (e) {
+      if (!still()) return;
+      setWhy(e instanceof Failed ? e.message : 'Não consegui traduzir.');
+      setStep('failed');
+    }
   };
   useEffect(() => { begin(); }, [from, into, asked]);
 
-  const elsewhere = ['absent', 'silent', 'unavailable', 'failed'].includes(step);
+  const mb = `${Math.max(1, Math.round(size / 2 ** 20))} MB`;
   const select = (name: string, value: Language | null, onChange: (l: Language) => void) => (
     <select className="field !text-sm h-11 min-w-0 flex-1" aria-label={name} value={value ?? ''} onChange={(e) => onChange(e.target.value as Language)}>
       {!value && <option value="" disabled>idioma…</option>}
@@ -79,21 +90,22 @@ export function Translation({ pages, range, epub, onCopy, onClose }: { pages: Pa
         <button className="btn w-11 h-11 shrink-0" aria-label="Fechar a tradução" onClick={onClose}>✕</button>
       </div>
       <div className="min-h-0 overflow-y-auto overscroll-contain space-y-2 px-1.5" data-translation={step}>
-        {said[0] && <p className={`quote whitespace-pre-line ${asked.sentence ? 'font-semibold' : ''}`}>{said[0]}</p>}
-        {said[1] && <p className="quote border-t border-line pt-2">{said[1]}</p>}
+        {said && <p className={`quote ${sentence.length ? 'font-semibold' : ''}`}>{said}</p>}
+        {sentence.length > 0 && <p className="quote border-t border-line pt-2">{sentence.map((s, i) => (s.on ? <b key={i} className="text-white">{s.text}</b> : s.text))}</p>}
         {step === 'waiting' && <p className="text-sm text-muted">Traduzindo…</p>}
-        {step === 'loading' && (part === null || part >= 1 ? <p className="text-sm text-muted">Traduzindo…</p> : <p className="text-sm text-muted">Baixando os idiomas… {Math.round(part * 100)}%</p>)}
-        {step === 'ask' && <p className="text-sm">Na primeira vez, o Chrome baixa os idiomas para traduzir de {nameOf(from!)} para {nameOf(into!)}. Depois, funciona sem internet.{!navigator.onLine && ' Agora este aparelho está sem internet.'}</p>}
+        {step === 'bringing' && <p className="text-sm text-muted tabular-nums">Baixando os idiomas… {Math.floor(part * 100)}%. Pode fechar esta caixa e continuar a ler.</p>}
+        {step === 'ask' && <p className="text-sm">Para traduzir de {nameOf(from!)} para {nameOf(into!)}, é preciso baixar {mb} da Mozilla, que faz o Firefox. É só uma vez: depois funciona sem internet, e o texto não sai do aparelho.{!navigator.onLine && ' Agora este aparelho está sem internet.'}</p>}
         {step === 'same' && <p className="text-sm">O trecho parece já estar em {nameOf(into!)}. Se não está, escolha acima de qual idioma traduzir.</p>}
         {WHY[step] && <p className="text-sm">{WHY[step]}</p>}
+        {step === 'failed' && <p className="text-sm">{why}</p>}
       </div>
-      {(step === 'ask' || step === 'done' || elsewhere) && (
+      {step !== 'waiting' && step !== 'bringing' && (
         <div className="flex flex-wrap gap-1.5 shrink-0 [&_.btn]:h-11 [&_.btn]:!text-sm">
-          {step === 'ask' && <button className="btn btn-primary" onClick={() => run(from!, into!, ++turn.current)}>Baixar e traduzir</button>}
-          {step === 'done' && <button className="btn" onClick={() => onCopy(said[0])}>Copiar a tradução</button>}
-          {(step === 'silent' || step === 'failed') && <button className="btn" onClick={() => begin()}>Tentar de novo</button>}
-          {/* The text only leaves here by the user's hand, to the program that they choose in the list of Android. */}
-          {elsewhere && 'share' in navigator && <button className="btn" onClick={() => navigator.share({ text: asked.text }).catch(() => {})}>Abrir em outro aplicativo</button>}
+          {step === 'ask' && <button className="btn btn-primary" onClick={() => begin(true)}>Baixar e traduzir</button>}
+          {step === 'done' && <button className="btn" onClick={() => onCopy(said)}>Copiar a tradução</button>}
+          {step === 'failed' && <button className="btn" onClick={() => begin(true)}>Tentar de novo</button>}
+          {/* Another translator may do better, or read what this one cannot. The text only leaves here by the user's hand, to the program that they choose in the list of Android. */}
+          {'share' in navigator && <button className="btn" onClick={() => navigator.share({ text: asked.text }).catch(() => {})}>Abrir em outro aplicativo</button>}
         </div>
       )}
     </>

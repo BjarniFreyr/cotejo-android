@@ -349,6 +349,37 @@ export async function keepFile(id: string, kind: FileKind, from: Source, progres
 /** Takes away a file that turned out not to be of the book. */
 export const dropFile = async (id: string, kind: FileKind) => (await folder()).removeEntry(`${id}.${kind}`).catch(() => {});
 
+// What the translator needs, in a folder of its own. It can always come again.
+const languages = async (create = false) => (await folder()).getDirectoryHandle('idiomas', { create });
+/** By its name, or null. What is looked for in a list of the folder may be missed, if others come and go meanwhile. */
+export async function pieceOf(name: string): Promise<File | null> {
+  const file = await languages().then((from) => from.getFileHandle(name)).then((h) => h.getFile()).catch(() => null);
+  return file?.size ? file : null; // an empty one was not finished
+}
+/** All there are, with their sizes: to count them or to delete them. */
+export async function piecesKept(): Promise<Map<string, number>> {
+  const kept = new Map<string, number>();
+  const from = await languages().catch(() => null);
+  if (!from) return kept; // nothing ever came
+  for await (const entry of (from as unknown as { values: () => AsyncIterable<FileSystemHandle> }).values()) {
+    const file = await (entry as FileSystemFileHandle).getFile().catch(() => null);
+    if (file) kept.set(entry.name, file.size);
+  }
+  return kept;
+}
+export async function keepPiece(name: string, body: ArrayBuffer) {
+  const to = await (await (await languages(true)).getFileHandle(name, { create: true })).createWritable();
+  try {
+    await to.write(body);
+    await to.close();
+  } catch (e) {
+    await to.abort().catch(() => {});
+    await dropPiece(name);
+    throw e;
+  }
+}
+export const dropPiece = async (name: string) => languages().then((from) => from.removeEntry(name)).catch(() => {});
+
 /** The book leaves; what was done in it and is not in Zotero stays, and is there if it comes back. */
 export async function removeBook(id: string) {
   await write('books', (s) => s.delete(id));
