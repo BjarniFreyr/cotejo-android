@@ -203,7 +203,7 @@ export async function leaving(): Promise<Request[]> {
   await end;
   return all;
 }
-/** What Stacks has dealt with is in the package, as it was left there, and is not asked any more. */
+/** What Cotejo has dealt with is in the package, as it was left there, and is not asked any more. */
 export const forgetAnswered = (book: string, ids: string[] = []) => changeRequests(book, (old) => old.filter((r) => !ids.includes(r.id)));
 
 /** `reading` is the book that is open, `copied` when the last safety copy was made, `recent` the keys of the last codes used, `told` the last list of books that went to Koofr, `asked` the last requests, `device` which one of the user's devices this is, `theme` the paper that books are read on, and `order` that of the books in the library. */
@@ -279,7 +279,7 @@ export async function idOf(pdf: File): Promise<string> {
 
 interface Copy { program: typeof NAME; format: 1; at: string; books: Pick<Shelved, 'id' | 'title' | 'authors' | 'year' | 'pdfSize'>[]; changes: Change[]; requests?: Request[] }
 
-/** Stacks reads the requests of this same file, for who does not use Koofr. */
+/** Cotejo reads the requests of this same file, for who does not use Koofr. */
 export async function safetyCopy(): Promise<File> {
   const at = new Date().toISOString();
   const books = (await allBooks()).map(({ id, title, authors, year, pdfSize }) => ({ id, title, authors, year, pdfSize }));

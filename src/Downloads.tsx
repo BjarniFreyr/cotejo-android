@@ -58,7 +58,7 @@ export function Downloads({ books, there, onThere, busy, mb, onDownload }: { boo
             <ul className="space-y-2">
               {found.map((w) => (
                 <li key={w.id} className="flex items-center gap-3">
-                  <span className="flex-1 min-w-0 break-words"><b>{w.title}</b>{w.authors && `, ${w.authors}`}{!w.whole && <span className="block text-muted">O Stacks tem dados mais novos deste livro.</span>}</span>
+                  <span className="flex-1 min-w-0 break-words"><b>{w.title}</b>{w.authors && `, ${w.authors}`}{!w.whole && <span className="block text-muted">O Cotejo tem dados mais novos deste livro.</span>}</span>
                   <button className="btn" aria-label={`${w.whole ? 'Baixar' : 'Atualizar'} ${w.title}`} disabled={busy || asking} onClick={() => onDownload(who, [w])}>{w.whole ? 'Baixar' : 'Atualizar'} · {mb(size(w))}</button>
                 </li>
               ))}

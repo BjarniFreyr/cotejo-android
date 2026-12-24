@@ -107,7 +107,7 @@ test('a card says the format and how much was read', async () => {
   fine();
 });
 
-test('each book says what waits for Zotero, what is to be chosen, and what waits for Stacks', async () => {
+test('each book says what waits for Zotero, what is to be chosen, and what waits for Cotejo', async () => {
   await open();
   inTheComputer('MARK0002', [1, 6, 0, 3]);
   await addPack([[1, 6, 0, 3]]);
@@ -134,16 +134,16 @@ test('each book says what waits for Zotero, what is to be chosen, and what waits
   await press('Fechar');
   await library();
   await b.until('all of it', async () => (await badges()).length === 2);
-  expect(await badges()).toEqual(['waiting: 2 mudanças a enviar ao Zotero', 'asked: 1 correção para o Stacks']);
+  expect(await badges()).toEqual(['waiting: 2 mudanças a enviar ao Zotero', 'asked: 1 correção para o Cotejo']);
   zotero.edit('MARK0002', { annotationColor: '#2ea8e5' });
   await syncNow();
-  expect(await badges()).toEqual(['stuck: 1 conflito com o Zotero', 'waiting: 1 mudança a enviar ao Zotero', 'asked: 1 correção para o Stacks']);
+  expect(await badges()).toEqual(['stuck: 1 conflito com o Zotero', 'waiting: 1 mudança a enviar ao Zotero', 'asked: 1 correção para o Cotejo']);
   await b.shot('library-waiting');
   await press('Ficar com o daqui');
   await b.until('it to be settled', async () => !(await badges()).some((s) => s.startsWith('stuck')));
   await b.run('document.querySelector("input[type=checkbox]").click()');
   await agree();
-  await b.until('all to go', async () => (await badges()).join() === 'asked: 1 correção para o Stacks', 15000);
+  await b.until('all to go', async () => (await badges()).join() === 'asked: 1 correção para o Cotejo', 15000);
   expect(await card('An Invented Book')).not.toContain('feito aqui');
   fine();
 });

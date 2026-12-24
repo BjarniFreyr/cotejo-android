@@ -1,14 +1,14 @@
-// What the user says of a citation here is a request, which Stacks carries out (`services/tablet_requests.py` there, which reads these shapes).
+// What the user says of a citation here is a request, which Cotejo carries out (`services/tablet_requests.py` there, which reads these shapes).
 // This has no page, database or network. A citation has at most two requests that count: one about the work it is of, or whether it is a citation,
 // and one about its passage. Neither depends on the other.
 import type { Citation, Origin, Place } from './types';
 
-/** Which work is cited. `key` is the one of Zotero, and `work` the number in Stacks: either may be missing. */
+/** Which work is cited. `key` is the one of Zotero, and `work` the number in Cotejo: either may be missing. */
 export interface Cited { author: string; title: string; year: number; kind: string; key: string; work: number | null }
-/** A citation as the package had it, as its id changes when Stacks reads the work again. `n` tells apart those that are the same in everything. */
+/** A citation as the package had it, as its id changes when Cotejo reads the work again. `n` tells apart those that are the same in everything. */
 export interface Name { origins: Origin[]; page: number; printed: string; cited: Cited; review: string; quote: string; n: number }
 
-/** What a citation supports now: `was` is what the package had, by which Stacks knows whether it changed there. */
+/** What a citation supports now: `was` is what the package had, by which Cotejo knows whether it changed there. */
 export interface Passage { start: Place; end: Place; text: string; was: string; /** The number of the page where it ends. */ printed: string }
 /** What the user wants of a citation. `cited` comes only with `update`, and `passage` with `resize`. */
 export interface Wish { what: 'confirm' | 'reject' | 'update' | 'resize'; cited?: Cited; passage?: Passage }
@@ -20,7 +20,7 @@ export interface Request extends Wish {
   about: { title: string; attachment: string; size: number };
   /** The citations it is about: many when a cited work is corrected everywhere. */
   of: Name[];
-  /** It may have reached the computer, so it cannot just vanish: it is `withdrawn`, and Stacks undoes what it did. */
+  /** It may have reached the computer, so it cannot just vanish: it is `withdrawn`, and Cotejo undoes what it did. */
   sent?: boolean;
   withdrawn?: boolean;
 }
@@ -28,7 +28,7 @@ export interface Request extends Wish {
 export const citedOf = (c: Citation): Cited => ({ author: c.cited_author_name, title: c.cited_title, year: c.cited_year, kind: c.cited_kind, key: c.cited_zotero_key ?? '', work: c.cited_work_id });
 export const sameCited = (a: Cited, b: Cited) => a.author === b.author && a.title === b.title && a.year === b.year && a.kind === b.kind;
 
-/** Not its review: once Stacks has changed the passage it is reviewed, and what was said of its work still stands. */
+/** Not its review: once Cotejo has changed the passage it is reviewed, and what was said of its work still stands. */
 const plain = ({ origins, cited }: Pick<Name, 'origins' | 'cited'>) => JSON.stringify([origins.map((o) => [o.page, o.note, o.raw]), cited.author, cited.title, cited.year, cited.kind]);
 const keyOf = (n: Name) => `${plain(n)}${n.n}`;
 
@@ -103,19 +103,19 @@ export function backTo(requests: Request[], about: About, before: Before, newId:
   return [...groups.values()].reduce((all, g) => wish(all, about, g.map(([n]) => n), g[0][1], newId, before.lane), requests);
 }
 
-/** Who has to look at it: the rule is that of `doubtsOf` of Stacks, without the opinions of its model. */
+/** Who has to look at it: the rule is that of `doubtsOf` of Cotejo, without the opinions of its model. */
 export const doubtful = (c: Said) => !c.review && !c.gone && c.confidence === 'low';
 
 // --------------------------------------------------------------------------- choosing the work
 
-/** A work of Stacks or of Zotero, as the package has it. */
+/** A work of Cotejo or of Zotero, as the package has it. */
 export type Listed = [key: string, author: string, title: string, year: number, work: number];
 export interface Option { cited: Cited; source: 'acervo' | 'obra' | 'zotero' }
 
 const wordsOf = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
 const MAX_OPTIONS = 12;
 
-/** The works that may be the one cited, ready to be searched as `suggest_cited` of Stacks does: the words need not all match, as they usually come from a reference that was read badly. */
+/** The works that may be the one cited, ready to be searched as `suggest_cited` of Cotejo does: the words need not all match, as they usually come from a reference that was read badly. */
 export function searcher(citations: Said[], library: Listed[]) {
   const listed = library.map(([key, author, title, year, work]): Option => ({ source: work ? 'acervo' : 'zotero', cited: { author, title, year, kind: 'work', key, work: work || null } }));
   const keys = new Set(library.map(([key]) => key).filter(Boolean));

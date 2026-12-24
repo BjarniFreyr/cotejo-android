@@ -1,6 +1,6 @@
 import type { Citation, Note, PageContent, Place } from './types';
 
-// Places in the text of a page, as in `frontend/src/reader/text.ts` of Stacks: what one finds, the other must find too.
+// Places in the text of a page, as in `frontend/src/reader/text.ts` of Cotejo: what one finds, the other must find too.
 
 /** Passage, marker and note: the three hues colour-blind readers can tell apart, over white paper. */
 export const COLOURS = { passage: '#338ced', marker: '#e76624', note: '#00a888' };

@@ -1,4 +1,4 @@
-"""The books in Koofr, with an invented work of the tests of Stacks and the Koofr of `test_koofr.py`."""
+"""The books in Koofr, with an invented work of the tests of Cotejo and the Koofr of `test_koofr.py`."""
 
 import gzip
 import hashlib
@@ -9,7 +9,7 @@ import unittest
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-import stacks  # noqa: F401, first: it is what lets the others be found
+import cotejo  # noqa: F401, first: it is what lets the others be found
 from tests import corpus, files  # before `app`, as it says where the database is
 from app import db
 from app.services import tablet_requests
@@ -53,7 +53,7 @@ class TestSend(KoofrCase):
         self.assertEqual(self.run_(self.id), 0)
         [book] = self.index()
         pdf, package = Fake.files[book["pdf"]["name"]], Fake.files[book["package"]["name"]]
-        self.assertEqual((book["title"], book["authors"], book["year"]), ("Os meninos do cais", "Rui Sá", 2001))
+        self.assertEqual((book["title"], book["authors"], book["year"]), ("Os maestros do palco", "Rui Sá", 2001))
         self.assertEqual((pdf[:5], book["pdf"]["size"]), (b"%PDF-", len(pdf)))
         self.assertEqual((len(package), hashlib.sha256(package).hexdigest()), (book["package"]["size"], book["package"]["sha256"]))
         self.assertEqual(json.loads(gzip.decompress(package))["made"], book["made"])
@@ -117,12 +117,12 @@ class TestSend(KoofrCase):
 
         [end] = ask("look")
         self.assertEqual(end, {"koofr": [], "tablet": None, "requests": None, "sent": [], "failed": []})
-        *going, end = ask("send", self.id, corpus.CAIS)
-        self.assertEqual([(s["work"], s["done"], s["total"]) for s in going if not s["part"]], [(self.id, 0, 2), (corpus.CAIS, 1, 2)])
+        *going, end = ask("send", self.id, corpus.PALCO)
+        self.assertEqual([(s["work"], s["done"], s["total"]) for s in going if not s["part"]], [(self.id, 0, 2), (corpus.PALCO, 1, 2)])
         self.assertEqual(going[1]["part"], 1)
-        self.assertEqual((end["sent"], [(f["work"], f["what"]) for f in end["failed"]]), ([self.id], [(corpus.CAIS, "Esta obra não tem arquivo no acervo.")]))
+        self.assertEqual((end["sent"], [(f["work"], f["what"]) for f in end["failed"]]), ([self.id], [(corpus.PALCO, "Esta obra não tem arquivo no acervo.")]))
         [book] = end["koofr"]
-        self.assertEqual((book["title"], book["size"]), ("Os meninos do cais", self.index()[0]["pdf"]["size"]))
+        self.assertEqual((book["title"], book["size"]), ("Os maestros do palco", self.index()[0]["pdf"]["size"]))
         # As `tell` of the reader writes it.
         told = {"format": 1, "at": "2026-03-01T00:00:00Z", "books": [{"id": book["id"], "title": "x", "attachment": "", "size": book["size"], "made": book["made"]}]}
         Fake.files["tablet.json"] = json.dumps(told).encode()
@@ -137,7 +137,7 @@ class TestSend(KoofrCase):
         self.assertEqual(said, [{"unknown": True}])
 
     def test_what_cannot_go_is_explained(self):
-        self.assertEqual(self.run_(corpus.CAIS), 1)
+        self.assertEqual(self.run_(corpus.PALCO), 1)
         self.assertIn("não tem arquivo", self.said[0])
         self.assertEqual(self.run_("tirar", self.id), 1)
         self.assertEqual(self.run_("4,7"), 1)

@@ -1,4 +1,4 @@
-// An invented book, as the real ones cannot be used in tests: its PDF and the package Stacks would make of it.
+// An invented book, as the real ones cannot be used in tests: its PDF and the package Cotejo would make of it.
 import { deflateSync } from 'node:zlib';
 import { gzipSync } from 'bun';
 
@@ -98,7 +98,7 @@ export function inZotero(page: number, line: number, first: number, last: number
   };
 }
 
-/** `low` are the pages whose citation is doubtful; `cited`, what Stacks changed in the citation of a page; `marked`, what each highlight has that is not usual. */
+/** `low` are the pages whose citation is doubtful; `cited`, what Cotejo changed in the citation of a page; `marked`, what each highlight has that is not usual. */
 interface More { marked?: Record<number, object>; low?: number[]; library?: unknown[]; answered?: string[]; cited?: Record<number, object> }
 
 /**

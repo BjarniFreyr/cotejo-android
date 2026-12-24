@@ -67,7 +67,7 @@ export async function waiting(k: Koofr): Promise<Waiting[]> {
 }
 
 /**
- * Tells the computer which books are here, so that Stacks can say it. It is written only when it changed or when the user asks:
+ * Tells the computer which books are here, so that Cotejo can say it. It is written only when it changed or when the user asks:
  * what they do with the books, as where they are reading, does not go.
  */
 export async function tell(k: Koofr, books: Shelved[], always: boolean) {
@@ -119,7 +119,7 @@ const watching = new Set<() => void>();
 const say = (state: Asking['state'], trouble = '') => { asking = { state, trouble }; watching.forEach((f) => f()); };
 export const useAsking = () => useSyncExternalStore((f) => { watching.add(f); return () => { watching.delete(f); }; }, () => asking);
 
-/** Leaves there all the requests that Stacks has not answered, in place of the last ones. */
+/** Leaves there all the requests that Cotejo has not answered, in place of the last ones. */
 export async function sendRequests(): Promise<void> {
   clearTimeout(timer);
   timer = 0;

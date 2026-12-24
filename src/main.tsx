@@ -53,7 +53,7 @@ async function openShelved(shelved: Shelved): Promise<Opened> {
   const book = pack && await openBook(pack);
   // A safety copy may have brought back changes from before the package had what Zotero needs.
   if (book?.made) await complete(shelved.id, completed(book.contents, (await kept(shelved.id)).changes));
-  // The same with requests that Stacks had answered.
+  // The same with requests that Cotejo had answered.
   const requests = await forgetAnswered(shelved.id, book?.answered);
   const { changes, there } = await kept(shelved.id);
   const { doc, bytesRead } = shelved.epub ? { doc: null, bytesRead: () => 0 } : await openPdf(file, (e) => alert(`Não consegui ler o PDF: ${said(e)}. Feche o livro e abra-o de novo.`));
@@ -63,7 +63,7 @@ async function openShelved(shelved: Shelved): Promise<Opened> {
   }
   const lost = book ? lostFrom(book.contents, new Map(changes.map((c) => [c.key, c]))).size : 0;
   const warning = [
-    book && book.file.size !== file.size && (doc ? 'O PDF não é igual ao que o Stacks leu. As marcas podem estar fora do lugar.' : 'O EPUB não é igual ao que o Stacks leu. Os destaques podem sair do lugar no Zotero.'),
+    book && book.file.size !== file.size && (doc ? 'O PDF não é igual ao que o Cotejo leu. As marcas podem estar fora do lugar.' : 'O EPUB não é igual ao que o Cotejo leu. Os destaques podem sair do lugar no Zotero.'),
     lost > 0 && `Você mudou ${lost === 1 ? 'um destaque que não está' : `${lost} destaques que não estão`} mais neste pacote. O que você fez continua guardado, mas não aparece.`,
   ].filter(Boolean).join(' ');
   return { file, doc, count: doc?.numPages ?? book!.contents.length, book, changes, there, requests, shelved, theme: (await setting('theme')) ?? 'white', bytesRead, warning, ms: performance.now() - start };
@@ -106,7 +106,7 @@ function App() {
 
 const NO_PLACE = 'Não dá para destacar neste capítulo';
 const MAX_RECENT = 8;
-const MAX_PASSAGE = 6000; // characters: that of a citation in Stacks
+const MAX_PASSAGE = 6000; // characters: that of a citation in Cotejo
 /** What was done, to be undone: to a highlight, or to what was wanted of some citations. */
 type Step = { key: string; before: Saved | null; after: Saved | null; what: string } | { of: Before };
 /** What the panel shows: the lists of the book, each in its tab, or something else that a button of the bar opens. What is touched goes over any of them. */
@@ -595,7 +595,7 @@ function Detail({ book, touched: { citations, note, mark: markKey }, changes, co
         <section>
           <p className="text-xs text-muted">Trecho</p>
           <p className="quote">{one.quote_passage}</p>
-          {one.resized && <p className="text-sm mt-1" role="status">Você mudou este trecho. <span className="text-muted">O Stacks ainda vai receber.</span></p>}
+          {one.resized && <p className="text-sm mt-1" role="status">Você mudou este trecho. <span className="text-muted">O Cotejo ainda vai receber.</span></p>}
           {passage && !one.gone && !!one.origins?.length && !mark && <p className="text-xs text-muted mt-1">Arraste as alças, na página, para mudar onde ele começa e termina.</p>}
           <div className="flex flex-wrap gap-2 mt-2 [&_.btn]:!py-2 [&_.btn]:!text-sm">
             {passage && <button className="btn" onClick={() => onGo(...passage[0])}>Ver o trecho</button>}
@@ -623,7 +623,7 @@ function Measures({ opened, drawn, onClose }: { opened: Opened; drawn: { page: n
   const slowest = drawn.reduce((a, b) => (b.ms > a.ms ? b : a), { page: 0, ms: 0 });
   const text = [
     `Arquivo: ${mb(opened.shelved.pdfSize)}, ${opened.count} ${opened.doc ? 'páginas' : 'partes'}${opened.book ? `, ${opened.book.citations.length} citações` : ', sem pacote'}`,
-    opened.book?.made ? `Pacote feito em ${new Date(opened.book.made).toLocaleString('pt-BR')}, leitura ${opened.book.reading! + 1} do Stacks` : '',
+    opened.book?.made ? `Pacote feito em ${new Date(opened.book.made).toLocaleString('pt-BR')}, leitura ${opened.book.reading! + 1} do Cotejo` : '',
     `Abrir: ${(opened.ms / 1000).toFixed(1)} s`,
     opened.doc ? `Lido do arquivo até agora: ${mb(opened.bytesRead())}` : '',
     times.length ? `${opened.doc ? 'Desenhar uma página' : 'Medir um trecho do texto'}: ${Math.round(times[times.length >> 1])} ms no meio, ${Math.round(slowest.ms)} ms na mais lenta (${slowest.page}); ${times.length} ${opened.doc ? 'desenhadas' : 'medidos'}` : '',

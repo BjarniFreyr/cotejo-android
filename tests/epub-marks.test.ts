@@ -22,7 +22,7 @@ test('a passage is chosen, copied, and highlighted for Zotero', async () => {
   await press('Destacar em vermelho');
   expect(await covers(red)).toBe(1);
   await b.until('it to arrive', () => zotero.items.size, 15000);
-  // The address, the label and the order are those that `epub_address.py` of Stacks gave for a file like this one.
+  // The address, the label and the order are those that `epub_address.py` of Cotejo gave for a file like this one.
   expect([...zotero.items.values()][0]).toMatchObject({
     parentItem: ATTACHMENT, annotationText: 'trabalho a bordo e cita', annotationPageLabel: '11', annotationSortIndex: '00000|00000041',
     annotationPosition: JSON.stringify(selector('epubcfi(/6/2!/4/4,/4/1:0,/3:7)')),
@@ -93,7 +93,7 @@ test('a passage goes from one stretch to another, but not to another chapter', a
 
 test('a chapter without addresses says that it takes no highlight, and an EPUB alone says what it needs', async () => {
   await add('livro.epub');
-  expect(await text()).toContain('só abre com o pacote do Stacks');
+  expect(await text()).toContain('só abre com o pacote do Cotejo');
   await read();
   await press('Sumário');
   await press('Notas');

@@ -27,7 +27,7 @@ test('a new package takes the place of the old one, and what was done here stays
   expect([await marks(YELLOW), await marks(RED)]).toEqual([0, 2]);
   await press('Fechar');
   await library();
-  // Stacks gives other numbers to the same highlights, and one more came.
+  // Cotejo gives other numbers to the same highlights, and one more came.
   writeFileSync(join(folder, 'zotero.stacks'), pack(12, size, [[1, 12, 0, 3], [1, 8, 0, 3], [1, 6, 0, 3]], 'The Same Book'));
   await add('zotero.stacks');
   await press('The Same Book');
@@ -108,7 +108,7 @@ test('files that do not go together are refused, with the reason', async () => {
   writeFileSync(join(folder, 'letter.txt'), 'Dear reader');
   await add('other.stacks', 'letter.txt');
   expect(await text()).toContain('Falta o PDF de “Another Book”');
-  expect(await text()).toContain('“letter.txt” não é um PDF, um EPUB nem um pacote do Stacks.');
+  expect(await text()).toContain('“letter.txt” não é um PDF, um EPUB nem um pacote do Cotejo.');
   // A PDF alone opens, without citations and without highlights.
   writeFileSync(join(folder, 'alone.pdf'), Buffer.concat([readFileSync(join(folder, 'book.pdf')), Buffer.from('\n')]));
   await add('alone.pdf');

@@ -1,4 +1,4 @@
-"""A work of Stacks in one file, for the reader, which has neither the program nor the database. It runs with the code of Stacks: see `stacks.py`.
+"""A work of Cotejo in one file, for the reader, which has neither the program nor the database. It runs with the code of Cotejo: see `cotejo.py`.
 
 It has what the Reader asks of the server, in the same shapes: the pages with their words, the notes, the highlights
 and the citations. The book itself goes apart.
@@ -6,8 +6,8 @@ and the citations. The book itself goes apart.
 The tablet makes and changes highlights, which go to Zotero by the internet and from there come here. For that, the
 package has their keys and how they are in Zotero, and what `highlights._in_pdf` needs to say where a passage is.
 
-It also says what is wrong in the citations, by requests that Stacks carries out (`services/tablet_requests.py` there). For that, the package
-has the works that may be the one cited, and the requests that Stacks has already dealt with.
+It also says what is wrong in the citations, by requests that Cotejo carries out (`services/tablet_requests.py` there). For that, the package
+has the works that may be the one cited, and the requests that Cotejo has already dealt with.
 
 An EPUB is text, and has no words with boxes: its pages, each a file of the book, say how the text is formatted, what gives the places of
 Zotero (`addresses.py`), how the book wants it to look (`looks.py`) and where the pictures are in the file (`pictures.py`).
@@ -21,7 +21,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-import stacks  # noqa: F401, first: it is what lets `app` be found
+import cotejo  # noqa: F401, first: it is what lets `app` be found
 from app import db
 from app.services import zotero
 from app.services.documents import resolve_document
@@ -42,7 +42,7 @@ CITATION = (
 
 
 def library(conn: sqlite3.Connection, work_id: int) -> List[list]:
-    """The works that may be the one cited: those of Stacks, with their number there, and those that are only in Zotero, with 0. The first two authors are enough to find one."""
+    """The works that may be the one cited: those of Cotejo, with their number there, and those that are only in Zotero, with 0. The first two authors are enough to find one."""
     found = [
         [r["zotero_key"], r["authors"] or "", r["title"], r["year"], r["id"]]
         for r in conn.execute("SELECT id, zotero_key, title, year, (SELECT group_concat(author_name, '; ') FROM work_authors WHERE work_id = w.id) AS authors FROM works w WHERE id != ? ORDER BY id", (work_id,))
@@ -51,12 +51,12 @@ def library(conn: sqlite3.Connection, work_id: int) -> List[list]:
     try:
         items = zotero.open_library(get_settings(conn)).items.values()
     except zotero.ZoteroError:
-        return found  # without Zotero, those of Stacks still help
+        return found  # without Zotero, those of Cotejo still help
     return found + [[i.key, "; ".join(n for n, _ in i.creators[:2]), i.title, i.year, 0] for i in items if i.key not in here]
 
 
 def answered(conn: sqlite3.Connection, work_id: int) -> List[str]:
-    """The requests of the tablet that Stacks has dealt with. The table is made when Stacks opens, and may not be there yet."""
+    """The requests of the tablet that Cotejo has dealt with. The table is made when Cotejo opens, and may not be there yet."""
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'tablet_requests'").fetchone():
         return []
     return [r[0] for r in conn.execute("SELECT id FROM tablet_requests WHERE work_id = ? AND outcome != '' ORDER BY id", (work_id,))]
@@ -167,5 +167,5 @@ def unready() -> str:
         return f"Não há acervo em {db.DB_PATH}."
     with db.db_session() as conn:
         if conn.execute("PRAGMA user_version").fetchone()[0] != len(db.MIGRATIONS):
-            return "O banco é de outra versão do Stacks. Abra o Stacks uma vez, para ele se atualizar, e tente de novo."
+            return "O banco é de outra versão do Cotejo. Abra o Cotejo uma vez, para ele se atualizar, e tente de novo."
     return ""

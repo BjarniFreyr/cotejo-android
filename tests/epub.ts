@@ -1,4 +1,4 @@
-// An invented EPUB: a file that has the look of one, as the reader takes the text from the package, and the package that Stacks would make of it.
+// An invented EPUB: a file that has the look of one, as the reader takes the text from the package, and the package that Cotejo would make of it.
 import { gzipSync } from 'bun';
 import { deflateRawSync, deflateSync } from 'node:zlib';
 import { writeFileSync } from 'node:fs';
@@ -67,7 +67,7 @@ export function epubPack(size: number, { marks = [], title = 'An Invented EPUB',
     const num = i + 1;
     let text = title;
     const format = { title, marks: [[0, title.length, 'h']] as [number, number, string][], breaks: [] as [number, string][] };
-    // As `epub_address.py` of Stacks counts: elements are 2, 4, 6… and texts 1, 3, 5…, each apart, and the line ends between the paragraphs are texts.
+    // As `epub_address.py` of Cotejo counts: elements are 2, 4, 6… and texts 1, 3, 5…, each apart, and the line ends between the paragraphs are texts.
     const address = { base: `/6/${2 * num}`, nodes: [['/4/2/1', title.length], ['/4/1', 1]] as [string, number][], runs: [[0, 0, 0, title.length]] as number[][] };
     const markers: [number, number][] = [];
     for (let n = 1; n <= (LONG[i] ?? 0); n++) {

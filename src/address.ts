@@ -1,5 +1,5 @@
 // Where a passage of an EPUB is, as Zotero writes it: `epubcfi(/6/12!/4/2/4,/7:267,/7:296)`. The nodes of the HTML were counted by the computer
-// (`pack/addresses.py`), and what is done here with them is what `epub_address.py` of Stacks does.
+// (`pack/addresses.py`), and what is done here with them is what `epub_address.py` of Cotejo does.
 
 /** What joins the text of a page to the nodes of its HTML: see `pack/addresses.py`. */
 export interface Addresses {

@@ -56,14 +56,14 @@ async function add(files: File[], say: (text: string) => void): Promise<string[]
         restored += await restore(file);
         sendSoon();
         problems.push(restored ? `Cópia de segurança: ${many(restored, 'destaque ou correção recuperado', 'destaques e correções recuperados')}.` : 'O que há nesta cópia já estava aqui.');
-      } else problems.push(`“${file.name}” não é um PDF, um EPUB nem um pacote do Stacks.`);
+      } else problems.push(`“${file.name}” não é um PDF, um EPUB nem um pacote do Cotejo.`);
     } catch (e) {
       problems.push(`Não consegui ler “${file.name}”: ${said(e)}`);
     }
   }
   const take = ({ file, epub }: { file: File; epub: boolean }) => {
     const i = packs.findIndex((p) => p.epub === epub && p.pdfSize === file.size);
-    // A single pair goes together even if the PDF is not the one Stacks read: the reader warns about it.
+    // A single pair goes together even if the PDF is not the one Cotejo read: the reader warns about it.
     return i >= 0 ? packs.splice(i, 1)[0] : books.length === 1 && packs.length === 1 && packs[0].epub === epub ? packs.splice(0, 1)[0] : null;
   };
   for (const { file: pdf, epub } of books) {
@@ -74,7 +74,7 @@ async function add(files: File[], say: (text: string) => void): Promise<string[]
       const old = (await allBooks()).find((b) => b.id === id);
       const why = refused(old, pack);
       if (why) { problems.push(why); continue; }
-      if (epub && !pack && !old) { problems.push(`“${title}” é um EPUB, e só abre com o pacote do Stacks. Escolha os dois juntos.`); continue; }
+      if (epub && !pack && !old) { problems.push(`“${title}” é um EPUB, e só abre com o pacote do Cotejo. Escolha os dois juntos.`); continue; }
       const progress = (part: number) => say(`Guardando “${title}”… ${Math.round(part * 100)}%`);
       if (!old) await keepFile(id, epub ? 'epub' : 'pdf', local(pdf), progress);
       if (pack) await keepPack(id, pack);
@@ -134,7 +134,7 @@ interface Pending {
   waiting: number;
   /** Those that did not go, and wait for the user to choose. */
   stuck: number;
-  /** Corrections of citations that Stacks has not answered. */
+  /** Corrections of citations that Cotejo has not answered. */
   asked: number;
 }
 const NOTHING: Pending = { made: 0, waiting: 0, stuck: 0, asked: 0 };
@@ -178,7 +178,7 @@ function Card({ book: b, pending: { made, waiting, stuck, asked }, news, busy, o
           <span className="flex flex-wrap gap-1.5 mt-2">
             {stuck > 0 && <Badge name="stuck" sign="!" urgent>{many(stuck, 'conflito', 'conflitos')} com o Zotero</Badge>}
             {waiting > 0 && <Badge name="waiting" sign="↑">{many(waiting, 'mudança', 'mudanças')} a enviar ao Zotero</Badge>}
-            {asked > 0 && <Badge name="asked" sign="↑">{many(asked, 'correção', 'correções')} para o Stacks</Badge>}
+            {asked > 0 && <Badge name="asked" sign="↑">{many(asked, 'correção', 'correções')} para o Cotejo</Badge>}
             {news && <Badge name="news" sign="↓">{b.packSize ? 'Pacote mais novo no Koofr' : 'Pacote no Koofr'}</Badge>}
           </span>
         )}
@@ -231,7 +231,7 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
     const unsent = waiting + stuck;
     const kept = unsent ? `${many(unsent, 'mudança ainda não foi para o Zotero. Ela continua guardada, mas só vai', 'mudanças ainda não foram para o Zotero. Elas continuam guardadas, mas só vão')} se você adicionar o livro de novo.`
       : made ? `${many(made, 'destaque feito aqui continua guardado, e volta', 'destaques feitos aqui continuam guardados, e voltam')} se você adicionar o livro de novo.` : '';
-    if (await confirm({ title: `Excluir “${b.title}” do aparelho?`, said: [`Isto libera ${mb(sizeOf(b))}. No Zotero e no Stacks, nada muda.`, ...(kept ? [kept] : [])], yes: 'Excluir do aparelho', danger: true })) run('Excluindo…', async () => { await removeBook(b.id); return []; });
+    if (await confirm({ title: `Excluir “${b.title}” do aparelho?`, said: [`Isto libera ${mb(sizeOf(b))}. No Zotero e no Cotejo, nada muda.`, ...(kept ? [kept] : [])], yes: 'Excluir do aparelho', danger: true })) run('Excluindo…', async () => { await removeBook(b.id); return []; });
   };
   const copy = () => run('Preparando a cópia…', async () => {
     const file = await safetyCopy();
@@ -277,7 +277,7 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
       {shelf && shelf.total > 0 && (
         <section className="card p-3 flex flex-wrap items-center gap-3 text-sm">
           <p className="flex-1 min-w-60">
-            <b>Cópia de segurança dos destaques e das correções.</b> O que ainda não foi para o Zotero ou para o Stacks só existe neste aparelho. {shelf.copied ? `Última cópia em ${new Date(shelf.copied).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}; ${shelf.since ? `${many(shelf.since, 'mudança', 'mudanças')} desde então` : 'nada mudou desde então'}.` : 'Você ainda não fez nenhuma.'}
+            <b>Cópia de segurança dos destaques e das correções.</b> O que ainda não foi para o Zotero ou para o Cotejo só existe neste aparelho. {shelf.copied ? `Última cópia em ${new Date(shelf.copied).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}; ${shelf.since ? `${many(shelf.since, 'mudança', 'mudanças')} desde então` : 'nada mudou desde então'}.` : 'Você ainda não fez nenhuma.'}
             <span className="block text-muted">Para recuperar, adicione o arquivo da cópia como se fosse um livro.</span>
           </p>
           <button className="btn" disabled={!!busy} onClick={copy}>Fazer uma cópia</button>

@@ -1,4 +1,4 @@
-"""The package of a work, with an invented one. It uses the tests of Stacks, which keep everything in a temporary folder."""
+"""The package of a work, with an invented one. It uses the tests of Cotejo, which keep everything in a temporary folder."""
 
 import gzip
 import json
@@ -7,7 +7,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-import stacks  # noqa: F401, first: it is what lets the others be found
+import cotejo  # noqa: F401, first: it is what lets the others be found
 from tests import corpus, files  # before `app`, as it says where the database is
 from app import db
 from app.services import epub_address
@@ -26,7 +26,7 @@ def in_zotero(*items):
 class TestPackage(ReaderCase):
     def setUp(self):
         super().setUp()
-        change = in_zotero(("ZOTERO01", ["Eva Luz", "Rui Sá", "Ana Prado"], "A terra", 2001), ("HERE0001", [], "Children at Sea", 1990))
+        change = in_zotero(("ZOTERO01", ["Eva Luz", "Rui Sá", "Ana Prado"], "A terra", 2001), ("HERE0001", [], "Comedy on Stage", 1990))
         change.start()
         self.addCleanup(change.stop)
 
@@ -61,7 +61,7 @@ class TestPackage(ReaderCase):
 
     def test_it_has_the_works_that_may_be_cited_and_what_stacks_dealt_with(self):
         with db.db_session() as conn:
-            conn.execute("UPDATE works SET zotero_key = 'HERE0001' WHERE id = ?", (corpus.SEA,))
+            conn.execute("UPDATE works SET zotero_key = 'HERE0001' WHERE id = ?", (corpus.STAGE,))
             for asked, outcome in (("ASKED1", "applied"), ("ASKED2", ""), ("ASKED3", "refused")):
                 conn.execute("INSERT INTO tablet_requests (id, work_id, outcome, at) VALUES (?, ?, ?, '')", (asked, self.id, outcome))
             data = bundle.bundle(conn, self.id)
@@ -69,10 +69,10 @@ class TestPackage(ReaderCase):
             self.assertTrue(all("cited_zotero_key" in c for c in data["citations"]))
             works = {w[2]: w for w in data["library"]}
             self.assertEqual(works["A terra"], ["ZOTERO01", "Eva Luz; Rui Sá", "A terra", 2001, 0])
-            self.assertEqual((works["Children at Sea"][0], works["Children at Sea"][4]), ("HERE0001", corpus.SEA))
+            self.assertEqual((works["Comedy on Stage"][0], works["Comedy on Stage"][4]), ("HERE0001", corpus.STAGE))
             self.assertEqual(len(works), len(data["library"]), "a work that is in both is there once")
             self.assertNotIn(data["work"]["title"], works)
-            # Without Zotero, and with a database that Stacks did not open yet.
+            # Without Zotero, and with a database that Cotejo did not open yet.
             conn.execute("ALTER TABLE tablet_requests RENAME TO away")
             with mock.patch.object(bundle.zotero, "open_library", side_effect=bundle.zotero.ZoteroError("x")):
                 data = bundle.bundle(conn, self.id)
@@ -82,11 +82,11 @@ class TestPackage(ReaderCase):
 
     def test_what_cannot_be_packed_is_explained(self):
         with db.db_session() as conn, self.assertRaisesRegex(ValueError, "não tem arquivo"):
-            bundle.bundle(conn, corpus.CAIS)
+            bundle.bundle(conn, corpus.PALCO)
 
 
 def become_epub(case):
-    """The work of `case` gets an EPUB in the place of its PDF: `linked_book`, of the tests of Stacks, which has a chapter with six notes, and the notes."""
+    """The work of `case` gets an EPUB in the place of its PDF: `linked_book`, of the tests of Cotejo, which has a chapter with six notes, and the notes."""
     with db.db_session() as conn:
         pdf = bundle.main_file(conn, case.id)
         epub = pdf.with_suffix(".epub")

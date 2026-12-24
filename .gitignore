@@ -8,10 +8,10 @@ dist/
 PLANO.md
 PLANO_MELHORIAS.md
 CLAUDE.md
-# The prototype that came from Stacks, already built.
+# The prototype that came from Cotejo, already built.
 arquivo/
 # What `bun run pack` makes.
 livros/
 __pycache__/
-# A Zotero and a Stacks apart, to try what goes to zotero.org.
+# A Zotero and a Cotejo apart, to try what goes to zotero.org.
 teste/

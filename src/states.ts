@@ -1,4 +1,4 @@
-// A highlight as it is on one side or the other, and three versions of it made one: the rules are those of `highlights.py` of Stacks.
+// A highlight as it is on one side or the other, and three versions of it made one: the rules are those of `highlights.py` of Cotejo.
 import type { Mark } from './book';
 
 type Boxes = { page: number; boxes: [number, number, number, number][] }[];

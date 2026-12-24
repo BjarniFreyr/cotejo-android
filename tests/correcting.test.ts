@@ -172,7 +172,7 @@ test('what was rejected is no more under the finger, and the panel can take it b
   fine();
 });
 
-test('requests go to Koofr, one taken back is said to be, and Stacks answers in the package', async () => {
+test('requests go to Koofr, one taken back is said to be, and Cotejo answers in the package', async () => {
   await start();
   await open({ low: [2] });
   await b.tap(await at(4, 1));
@@ -204,7 +204,7 @@ test('requests go to Koofr, one taken back is said to be, and Stacks answers in 
   await b.until('nothing to say', () => koofr.requests.all.length === 0, 20000);
   expect(await panel()).not.toContain('feita aqui');
   await b.tap(await at(4, 1, 2)); // where the reading was
-  await has('Confirmada no Stacks.');
+  await has('Confirmada no Cotejo.');
   fine();
 });
 

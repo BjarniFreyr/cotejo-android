@@ -29,11 +29,11 @@ interface Layout {
 export type Page = Omit<PageContent, 'highlights'> & { highlights: Mark[]; layout?: Layout; address?: Addresses | null; pictures?: Picture[]; look?: Look };
 type PackedPage = { page_num: number; printed_page: string; text: string; highlights: Packed[]; words?: PageContent['words']; format?: PageContent['format']; address?: Addresses | null; pictures?: Picture[]; look?: Look } & Partial<Layout>;
 
-/** What `backend/app/services/tablet.py` of Stacks writes. */
+/** What `backend/app/services/tablet.py` of Cotejo writes. */
 interface Bundle {
   format: number;
   work: { title: string; authors: string | null; year: number };
-  /** When it was made, and how many times Stacks had read the work: not in `FORMAT` 1. */
+  /** When it was made, and how many times Cotejo had read the work: not in `FORMAT` 1. */
   made?: string;
   reading?: number;
   /** `attachment` is the key of the PDF in Zotero, empty if it did not come from there. */
@@ -42,7 +42,7 @@ interface Bundle {
   pages: PackedPage[];
   notes: Note[];
   citations: Citation[];
-  /** The works of Stacks and of Zotero, to say which one is cited, and the requests of the tablet that Stacks has dealt with. Not in the first packages of `FORMAT` 2. */
+  /** The works of Cotejo and of Zotero, to say which one is cited, and the requests of the tablet that Cotejo has dealt with. Not in the first packages of `FORMAT` 2. */
   library?: Listed[];
   answered?: string[];
 }

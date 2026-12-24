@@ -3,7 +3,7 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "stacks-referee-android",
+      "name": "cotejo-android",
       "dependencies": {
         "pdfjs-dist": "^6.5.438",
         "react": "^19.0.0",

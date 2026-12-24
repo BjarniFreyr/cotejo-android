@@ -182,7 +182,7 @@ export function CitedList({ here, title, citations, kept, doubts, asked: request
   const sent = (
     <>
       <Asked count={requests} copy="a cópia de segurança, que se faz na biblioteca," />
-      {lost > 0 && <p className="text-sm text-muted">{lost === 1 ? 'Uma delas é de uma citação que mudou' : `${lost} delas são de citações que mudaram`} no Stacks. Ele vai perguntar o que fazer.</p>}
+      {lost > 0 && <p className="text-sm text-muted">{lost === 1 ? 'Uma delas é de uma citação que mudou' : `${lost} delas são de citações que mudaram`} no Cotejo. Ele vai perguntar o que fazer.</p>}
     </>
   );
   // One that is on, but has nothing left, stays to be turned off.

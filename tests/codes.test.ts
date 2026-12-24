@@ -1,9 +1,9 @@
-// The names of the codes and the note of the codebook, as in `test_codes.py` of Stacks. No browser.
+// The names of the codes and the note of the codebook, as in `test_codes.py` of Cotejo. No browser.
 import { expect, test } from 'bun:test';
 import { above, allCodes, clean, codesOf, isCode, keyOf, pathOf, readNotes, search, tagFor, withCode, withoutCode } from '../src/codes';
 import { codebook } from './book';
 
-test('names are read as Stacks and the plugin read them', () => {
+test('names are read as Cotejo and the plugin read them', () => {
   expect([pathOf('cod: Tema / Sub '), keyOf('COD:Tema/Sub'), pathOf('cod: a//b')]).toEqual(['Tema/Sub', 'tema/sub', 'a//b']);
   expect(above('a/b/c')).toEqual(['a', 'a/b']);
   expect(above('a//b')).toEqual([]);

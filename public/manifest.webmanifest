@@ -1,8 +1,8 @@
 {
   "id": "./",
-  "name": "Leitor do Stacks",
+  "name": "Leitor do Cotejo",
   "short_name": "Leitor",
-  "description": "Lê e destaca livros com as citações encontradas pelo Stacks, sem internet.",
+  "description": "Lê e destaca livros com as citações encontradas pelo Cotejo, sem internet.",
   "lang": "pt-BR",
   "start_url": "./",
   "scope": "./",

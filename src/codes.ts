@@ -1,4 +1,4 @@
-// The names of the codes, and the note with the codebook, which is only read here. The rules are those of `codebook.py` of Stacks and of
+// The names of the codes, and the note with the codebook, which is only read here. The rules are those of `codebook.py` of Cotejo and of
 // `qda-codes.js`, of the plugin: a code is a tag, `cod: theme/subtheme`, and its colour and memo are in the note. No page, database or network.
 
 const PREFIX = 'cod:';

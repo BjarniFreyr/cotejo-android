@@ -1,4 +1,4 @@
-"""Prepara os livros que vão para o tablet pelo cabo: `bun run pack` lista as obras do Stacks, `bun run pack 4` prepara a de número 4.
+"""Prepara os livros que vão para o tablet pelo cabo: `bun run pack` lista as obras do Cotejo, `bun run pack 4` prepara a de número 4.
 
 The package and a copy of the PDF or EPUB go to `livros`, which Git ignores: the books are copyrighted, and the packages have the user's notes.
 """
@@ -6,12 +6,12 @@ The package and a copy of the PDF or EPUB go to `livros`, which Git ignores: the
 import shutil
 import sys
 
-import stacks  # first: it is what lets `app` be found
+import cotejo  # first: it is what lets `app` be found
 from app import db
 
 import bundle
 
-FOLDER = stacks.HERE / "livros"
+FOLDER = cotejo.HERE / "livros"
 
 
 def main() -> int:

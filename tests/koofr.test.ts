@@ -64,7 +64,7 @@ test('of a book that is here, only a newer package comes, and what was done here
   await library();
   await leave('The Same Book', own(), '2026-03-01T00:00:00Z', [[1, 8, 0, 3]]);
   await enter();
-  expect(await text()).toContain('O Stacks tem dados mais novos deste livro.');
+  expect(await text()).toContain('O Cotejo tem dados mais novos deste livro.');
   await press('Atualizar The Same Book');
   await still();
   expect(koofr.asked.some((a) => a.url.includes('.pdf'))).toBe(false);

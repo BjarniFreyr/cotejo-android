@@ -140,8 +140,8 @@ def kept(name: str = NAME) -> Optional[Tuple[str, str]]:
 
 
 def opened() -> Optional[Koofr]:
-    """The user's Koofr, or None if they never gave the password. A copy of the programs that is only being tried says in STACKS_KOOFR_URL where its own is, in this computer."""
-    if url := os.environ.get("STACKS_KOOFR_URL"):
+    """The user's Koofr, or None if they never gave the password. A copy of the programs that is only being tried says in COTEJO_KOOFR_URL where its own is, in this computer."""
+    if url := os.environ.get("COTEJO_KOOFR_URL"):
         return Koofr("teste", "teste", url)
     known = kept()
     return Koofr(*known) if known else None

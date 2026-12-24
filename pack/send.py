@@ -2,10 +2,10 @@
 
 What the tablet reads is `livros.json`, which says what there is. It is written last, so that it never names what did not arrive.
 Each device of the user, a tablet or a phone, writes `tablet-<number>.json`, which says what it has, and `pedidos-<number>.json`, what the user said
-there of the citations. Before there could be two, it was `tablet.json` and `pedidos.json`, which are still read. Stacks is given all of them as one.
+there of the citations. Before there could be two, it was `tablet.json` and `pedidos.json`, which are still read. Cotejo is given all of them as one.
 What the list calls `pdf` is the file of the book, which may be an EPUB: then the package has a `FORMAT` that an old reader refuses.
 
-Stacks runs this too, with `--program` first: see `program`.
+Cotejo runs this too, with `--program` first: see `program`.
 """
 
 import hashlib
@@ -17,7 +17,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-import stacks  # noqa: F401, first: it is what lets `app` be found
+import cotejo  # noqa: F401, first: it is what lets `app` be found
 from app import db
 
 import bundle
@@ -168,7 +168,7 @@ def run(args: List[str], k: koofr.Koofr, say: Callable[[str], None] = print) -> 
                 if not args:
                     say(f"{r['id']:>4}  {r['title']}{' (no Koofr)' if there else ''}")
             if args and not sent:
-                say("Nenhum livro do Stacks está no Koofr.")
+                say("Nenhum livro do Cotejo está no Koofr.")
             return 0
         away = args[0] == "tirar"
         numbers = args[1:] if away else args
@@ -201,7 +201,7 @@ def _numbers(conn: Any, action: str, args: List[str], here: Dict[str, Any]) -> L
 
 
 def program(args: List[str], k: Optional[koofr.Koofr], out: Callable[[Dict[str, Any]], None]) -> None:
-    """For Stacks: `look`, `send 4 7`, `update` or `remove 4`, and each thing said is a line of JSON.
+    """For Cotejo: `look`, `send 4 7`, `update` or `remove 4`, and each thing said is a line of JSON.
 
     While it works, `{work, title, done, total, part}`. At the end, `{koofr, tablet, requests, sent, failed}`: what is in Koofr, what the tablet
     said that it has, what the user asked there (both None if it never said), the works that went and those that did not, with the reason. When nothing could be done, `{error}`; without a

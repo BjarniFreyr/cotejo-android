@@ -1,4 +1,4 @@
-// The shapes Stacks uses for the same things (`frontend/src/types.ts` there).
+// The shapes Cotejo uses for the same things (`frontend/src/types.ts` there).
 
 /** What is cited, when it is not a work of the bibliography. */
 export const SOURCE_KINDS: Record<string, { label: string }> = {
@@ -55,7 +55,7 @@ export interface Citation {
   note_text: string;
   explanation: string;
   resolved: number;
-  /** The extracted references it stands for, which is how Stacks knows it again. Not in the first packages. */
+  /** The extracted references it stands for, which is how Cotejo knows it again. Not in the first packages. */
   origins?: Origin[];
 }
 

@@ -73,7 +73,7 @@ test('a citation is known in another package, whatever its number, and one that 
   expect(withRequests(twins, own, wish([], about, [own.get(2)!], { what: 'reject' }, id)).citations.map((c) => !!c.gone)).toEqual([false, true, false]);
 });
 
-test('the work is found among those of Stacks, of this book and of Zotero', () => {
+test('the work is found among those of Cotejo, of this book and of Zotero', () => {
   const library: Listed[] = [['KEY1', 'David Hale', 'Children at Sea', 1998, 4], ['KEY2', 'Júlia Hale; Rui Sá', 'Crianças no mar', 2003, 0]];
   const search = searcher([make(1, { cited_author_name: 'Carla Nunes', cited_title: 'Livro 3 do mar', cited_year: 1983, confidence: 'high' }), make(2, { cited_title: 'Lixo do mar' })], library);
   const found = (q: string) => search(q).map((o) => [o.cited.title, o.source]);

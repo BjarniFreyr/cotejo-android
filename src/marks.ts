@@ -27,7 +27,7 @@ function without([start, end]: Stretch, holes: Stretch[]): Stretch[] {
 
 /**
  * What a passage takes of a page: the text goes around the notes, unless the passage begins or ends in them, and one that goes on to the next
- * page leaves out the running heads. The rules are those of `flow`, in `pages.py` of Stacks. A package of `FORMAT` 1 does not say where the heads are.
+ * page leaves out the running heads. The rules are those of `flow`, in `pages.py` of Cotejo. A package of `FORMAT` 1 does not say where the heads are.
  */
 export function piecesOf(page: Page, range: Range): Stretch[] {
   if (!onPage(range, page)) return [];
@@ -41,7 +41,7 @@ export function piecesOf(page: Page, range: Range): Stretch[] {
   return without([low, high], holes.filter(([a, b]) => !ends.some((at) => a <= at && at < b))).filter((p) => page.text.slice(...p).trim());
 }
 
-/** The boxes of a passage, one per line, as `_in_pdf` of Stacks makes them: a word that is only partly in it is cut. */
+/** The boxes of a passage, one per line, as `_in_pdf` of Cotejo makes them: a word that is only partly in it is cut. */
 export function boxesIn(page: Page, range: Range): Box[] {
   const lines: Box[] = [];
   for (const [a, until] of piecesOf(page, range)) {
@@ -115,14 +115,14 @@ export function placesOf(pages: Page[], { position, places }: Saved): { page: nu
   });
 }
 
-/** The page to cite at a place, as `printed_at` of Stacks says it; in an EPUB that does not tell its pages, chapter and paragraph. */
+/** The page to cite at a place, as `printed_at` of Cotejo says it; in an EPUB that does not tell its pages, chapter and paragraph. */
 export function printedAt(page: Page, offset: number): string {
   if (!page.format) return page.layout?.printed_page ?? '';
   const label = page.format.breaks.findLast(([at]) => at <= offset)?.[1] ?? page.layout!.printed_page;
   return label || `“${page.format.title.slice(0, 60) || page.page_num}”, § ${page.text.slice(0, offset).split('\n').length}`;
 }
 
-/** The place of a passage of an EPUB as `_in_epub` of Stacks writes it, or null if it cannot be told. */
+/** The place of a passage of an EPUB as `_in_epub` of Cotejo writes it, or null if it cannot be told. */
 function addressed(page: Page, start: number, end: number): Pick<Saved, 'label' | 'sort' | 'position'> | null {
   const found = page.address && addressOf(page.address, page.page_num, page.text, start, end);
   if (!found) return null;
@@ -161,7 +161,7 @@ export function newMark(pages: Page[], range: Range, kind: Kind, color: string):
 /** A key as those of Zotero; the others were made here from what a highlight says, when the packages did not have it. */
 export const ofZotero = (key: string) => /^[A-Z0-9]{8}$/.test(key);
 
-/** The keys of the highlights of a package of `FORMAT` 1, which did not have those of Zotero: what each says and where, as the number that Stacks gives it changes when it synchronises. */
+/** The keys of the highlights of a package of `FORMAT` 1, which did not have those of Zotero: what each says and where, as the number that Cotejo gives it changes when it synchronises. */
 function oldKeys(pages: { page_num: number; highlights: Omit<Mark, 'key'>[] }[]): Map<number, string> {
   const keys = new Map<number, string>(); // one on two pages is a single highlight
   const used = new Set<string>();
@@ -240,7 +240,7 @@ function under(page: Page, boxes: Box[], said: string) {
   return { start, end };
 }
 
-/** Puts highlights over the pages, in place of those with the same key; null takes one away. One whose passage did not change stays where Stacks found it. */
+/** Puts highlights over the pages, in place of those with the same key; null takes one away. One whose passage did not change stays where Cotejo found it. */
 function over(pages: Page[], states: Map<string, Saved | null>): Page[] {
   if (!states.size) return pages;
   const shown = statesOf(pages);

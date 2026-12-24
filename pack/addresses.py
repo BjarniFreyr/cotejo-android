@@ -1,6 +1,6 @@
 """What the tablet needs to say where a passage of an EPUB is, as Zotero does.
 
-An address counts the nodes of the HTML, in the way of Zotero, which is not that of the standard: `epub_address.py` of Stacks knows how. The
+An address counts the nodes of the HTML, in the way of Zotero, which is not that of the standard: `epub_address.py` of Cotejo knows how. The
 tablet has only the text of the pages, so it is given what joins the two, made by that same code, and has nothing to count:
 
   base    the file in the book, as the address begins: `/6/12`
@@ -14,7 +14,7 @@ tablet has only the text of the pages, so it is given what joins the two, made b
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-import stacks  # noqa: F401, first: it is what lets `app` be found
+import cotejo  # noqa: F401, first: it is what lets `app` be found
 from app.services import epub_address
 
 

@@ -1,6 +1,6 @@
 """How an EPUB looks: what its style sheets say of each paragraph and of each stretch of text, and where its links go.
 
-Stacks has only the text of a book, with its headings, italics and quotes. This reads the HTML again with the reader of `epub.py`, and so counts the
+Cotejo has only the text of a book, with its headings, italics and quotes. This reads the HTML again with the reader of `epub.py`, and so counts the
 text as it does, and works out the styles as a browser would, only for what a page of text needs. `src/paper.ts` puts them on the paper. In a page:
 
   kinds   what the others point to, each said once
@@ -23,7 +23,7 @@ from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
 from urllib.parse import unquote
 from xml.etree import ElementTree
 
-import stacks  # noqa: F401, first: it is what lets `app` be found
+import cotejo  # noqa: F401, first: it is what lets `app` be found
 from app.services import epub
 
 Style = Dict[str, Any]
@@ -458,7 +458,7 @@ class Reader(epub._Reader):
 
 
 class Book:
-    """The pages of an EPUB with how they look. One whose text is not the one that Stacks read is left out, as the places would be wrong."""
+    """The pages of an EPUB with how they look. One whose text is not the one that Cotejo read is left out, as the places would be wrong."""
 
     def __init__(self, z: zipfile.ZipFile, texts: Dict[int, str]):
         self.names = set(z.namelist())

@@ -1,15 +1,15 @@
 {
-  "name": "stacks-referee-android",
+  "name": "cotejo-android",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "test": "bun tests/run.ts",
-    "test:pack": "uv run --frozen --project ../stacks-referee/backend python -m unittest discover -s pack -p \"test_*.py\"",
-    "pack": "uv run --frozen --project ../stacks-referee/backend python pack",
-    "koofr": "uv run --frozen --project ../stacks-referee/backend python pack/koofr.py",
-    "send": "uv run --frozen --project ../stacks-referee/backend python pack/send.py"
+    "test:pack": "uv run --frozen --project ../cotejo/backend python -m unittest discover -s pack -p \"test_*.py\"",
+    "pack": "uv run --frozen --project ../cotejo/backend python pack",
+    "koofr": "uv run --frozen --project ../cotejo/backend python pack/koofr.py",
+    "send": "uv run --frozen --project ../cotejo/backend python pack/send.py"
   },
   "dependencies": {
     "pdfjs-dist": "^6.5.438",

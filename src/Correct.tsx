@@ -4,7 +4,7 @@ import { Cited, Listed, Option, Said, Wish, citedOf, isOpen, sameCited, searcher
 import { SOURCE_KINDS } from './types';
 
 const SOURCES: Record<Option['source'], string> = { acervo: 'no acervo', obra: 'já citada nesta obra', zotero: 'no seu Zotero' };
-const REVIEW = { '': '', confirmed: 'Confirmada no Stacks.', corrected: 'Corrigida no Stacks.', created: 'Criada por você no Stacks.' };
+const REVIEW = { '': '', confirmed: 'Confirmada no Cotejo.', corrected: 'Corrigida no Cotejo.', created: 'Criada por você no Cotejo.' };
 const DONE = { confirm: 'Você confirmou esta citação', reject: 'Você disse que não é citação', update: 'Você corrigiu a obra citada', resize: 'Você mudou o trecho' };
 const times = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
 
@@ -17,7 +17,7 @@ export function Correct({ citation: c, same, citations, library, onWish }: { cit
   const many = request?.of.length ?? 0;
   return (
     <section className="space-y-2" aria-label="Correção">
-      {request ? <p className="text-sm" role="status">{DONE[request.what]}{many > 1 && `, em ${many} lugares`}. <span className="text-muted">O Stacks ainda vai receber.</span></p> : !c.resized && c.review && <p className="text-xs text-muted">{REVIEW[c.review]}</p>}
+      {request ? <p className="text-sm" role="status">{DONE[request.what]}{many > 1 && `, em ${many} lugares`}. <span className="text-muted">O Cotejo ainda vai receber.</span></p> : !c.resized && c.review && <p className="text-xs text-muted">{REVIEW[c.review]}</p>}
       <div className="flex flex-wrap gap-2 [&_.btn]:!py-2.5 [&_.btn]:!text-sm">
         {isOpen(c) && <button className="btn btn-primary" onClick={() => onWish({ what: 'confirm' }, false)}>Confirmar</button>}
         {!c.gone && <button className="btn" onClick={() => setEditing(true)}>Corrigir…</button>}
@@ -89,7 +89,7 @@ export function Asked({ count, copy }: { count: number; /** What the safety copy
   return (
     <p className="text-sm" data-asked={state}>
       <b>{times(count, 'correção feita aqui', 'correções feitas aqui')}.</b>{' '}
-      {state === 'sent' ? 'O Koofr já tem: no Stacks, abra “Livros no tablet” para aplicar.' : state === 'waiting' ? `Esperando para ir ao Koofr.${trouble ? ` ${trouble}` : ''}` : `Entre no Koofr, na biblioteca, para enviar ao Stacks; ou leve ${copy} ao computador.`}
+      {state === 'sent' ? 'O Koofr já tem: no Cotejo, abra “Livros no tablet” para aplicar.' : state === 'waiting' ? `Esperando para ir ao Koofr.${trouble ? ` ${trouble}` : ''}` : `Entre no Koofr, na biblioteca, para enviar ao Cotejo; ou leve ${copy} ao computador.`}
     </p>
   );
 }

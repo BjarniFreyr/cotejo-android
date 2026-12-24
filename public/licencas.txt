@@ -1,4 +1,4 @@
-Este programa: licença MIT. Parte do código veio do Stacks.
+Este programa: licença MIT. Parte do código veio do Cotejo.
 MIT License
 
 Copyright (c) 2026 qqap
