@@ -84,3 +84,28 @@ test('an EPUB without printed pages is gone through by its parts, and along its 
   expect(await scrolled()).toBeLessThan(31); // where it was before the box opened
   fine();
 });
+
+test('on a phone lying down, the panel leaves the text as wide as it was, and two taps are only two', async () => {
+  try {
+    await b.send('Emulation.setDeviceMetricsOverride', { width: 780, height: 360, deviceScaleFactor: 2.75, mobile: true });
+    await read();
+    const shape = () => b.run<string>('(() => { const e = document.querySelector("[data-chapter]"); return [e.offsetWidth, e.offsetHeight, e.offsetLeft].join(); })()');
+    const open = () => b.run<boolean>('!!document.querySelector("aside")');
+    const [before, there] = [await shape(), await scrolled()];
+    expect(await open()).toBe(false);
+    await b.tap(await where(1, 'Parágrafo 3 do'));
+    await b.until('the panel', open);
+    expect(await shape()).toBe(before);
+    await b.shot('epub-phone');
+    await b.run('[...document.querySelectorAll("aside button")].find((e) => e.innerText === "Fechar").click()');
+    await wait(300);
+    expect([await open(), await shape(), await scrolled()]).toEqual([false, before, there]);
+    const p = await where(1, 'Parágrafo 2 do');
+    for (let i = 0; i < 2; i++) { await b.touch('touchStart', [p]); await b.touch('touchEnd', []); }
+    await wait(400);
+    expect(await shape()).toBe(before);
+    fine();
+  } finally {
+    await b.send('Emulation.setDeviceMetricsOverride', { width: 1204, height: 612, deviceScaleFactor: 2.125, mobile: true });
+  }
+});

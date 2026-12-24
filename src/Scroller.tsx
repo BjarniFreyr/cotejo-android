@@ -2,6 +2,15 @@ import { MouseEvent, ReactNode, RefObject, useEffect, useLayoutEffect, useRef, u
 import type { Gesture } from './Selection';
 
 export interface View { width: number; height: number }
+/** Another tap at once, about where the one before was. */
+const [SOON, NEAR] = [350, 40]; // ms and px
+/** What is left beside a column. */
+export const MARGIN = 10;
+/** The tap that another one followed: where it was on its sheet, and how much of the pages was seen then. */
+export interface Tap { sheet: number; x: number; y: number; wide: number; left: number }
+/** Where two taps lead: another zoom, with the width that the sheets have then, how far in them the left side goes, and the width of what is seen. */
+export interface Closer { zoom: number; width: number; across: number; wide: number }
+type Second = (e: { clientX: number; clientY: number; timeStamp: number }) => boolean | null;
 /** A sheet, from 0, and how far down it, from 0 to 1. */
 export interface Spot { page: number; part: number }
 
@@ -9,7 +18,7 @@ export interface Spot { page: number; part: number }
  * Sheets, one under the other, of which only those near the screen exist: the pages of a PDF, or stretches of an EPUB. It has the scroll and
  * the pinch, and keeps what is being read where it is when the sizes change.
  */
-export function Scroller({ view, onView, width, tops, total, zoom, target, topOf, start, onPlace, onZoom, onSheet, onTap, onBeside, onShown, sheet, over }: {
+export function Scroller({ view, onView, width, tops, total, zoom, target, topOf, start, onPlace, onZoom, onSheet, onTap, onTwice, second, room, acrossOf, onBeside, onShown, sheet, over }: {
   view: View;
   onView: (view: View) => void;
   /** That of the sheets. */
@@ -29,6 +38,14 @@ export function Scroller({ view, onView, width, tops, total, zoom, target, topOf
   onSheet: (sheet: number) => void;
   /** In pixels, from the corner of the sheet. */
   onTap: (sheet: number, x: number, y: number) => void;
+  /** Two taps in the same place; null is that they are only two taps. */
+  onTwice?: (tap: Tap) => Closer | null;
+  /** Says whether a tap is the second of two, also one that falls on what the first one opened: null if it is not, and otherwise whether something came of it. */
+  second?: RefObject<Second | null>;
+  /** How wide what scrolls is at least, if not as what is seen of it: see `room` in `Pages`. */
+  room?: number;
+  /** From where to where the target is across, in pixels from the side of its sheet. */
+  acrossOf?: () => [left: number, right: number] | null;
   /** A tap that was not on a sheet. */
   onBeside?: () => void;
   /** The sheets were rendered, and are not seen yet: their sizes may still change. */
@@ -78,6 +95,8 @@ export function Scroller({ view, onView, width, tops, total, zoom, target, topOf
     setTop(box.current!.scrollTop);
   }, [width, tops]);
 
+  const whole = Math.max(width + 16, room || view.width);
+  const aside = Math.max(8, (whole - width) / 2);
   useLayoutEffect(() => { if (view.width) onShown?.(); });
 
   const now = useRef({ hold, zoom, onZoom });
@@ -120,7 +139,13 @@ export function Scroller({ view, onView, width, tops, total, zoom, target, topOf
 
   useLayoutEffect(() => {
     if (!target || !view.width) return;
-    box.current!.scrollTop = topOf();
+    const el = box.current!;
+    el.scrollTop = topOf();
+    const across = acrossOf?.();
+    if (across) {
+      const [left, right] = across.map((x) => x + aside);
+      if (left < el.scrollLeft || right > el.scrollLeft + el.clientWidth) el.scrollLeft = right - left + 2 * MARGIN > el.clientWidth / 2 ? left - MARGIN : left - el.clientWidth / 3;
+    }
     hold(view.width / 2, view.height / 3); // now, as the sizes may change again before the scroll is told
   }, [target, !view.width]);
 
@@ -130,22 +155,42 @@ export function Scroller({ view, onView, width, tops, total, zoom, target, topOf
   const current = sheetAt(top + view.height / 3);
   useEffect(() => onSheet(current), [current]);
 
+  const before = useRef<(Tap & { clientX: number; clientY: number; atY: number; since: number }) | null>(null);
+  const twice: Second = (e) => {
+    const tap = before.current;
+    if (!tap || e.timeStamp - tap.since > SOON || Math.hypot(e.clientX - tap.clientX, e.clientY - tap.clientY) > NEAR) return null;
+    before.current = null;
+    const to = onTwice?.(tap);
+    if (!to) return false;
+    const { sheet: page, y, atY } = tap;
+    const whole = Math.max(to.width + 16, room || to.wide);
+    const left = Math.max(8, (whole - to.width) / 2) + to.across;
+    // What was touched stays as far down the screen as it was, and its column begins at the side.
+    held.current = { page, part: y / ((tops[page + 1] ?? total) - tops[page]), x: left / whole, atX: MARGIN, atY };
+    if (to.zoom === zoom) box.current!.scrollLeft = left - MARGIN; else onZoom(to.zoom);
+    return true;
+  };
+  if (second) second.current = twice;
+
   const tap = (e: MouseEvent) => {
     const target = e.target as HTMLElement;
     if (target.closest('[data-bar], [data-edge]')) return;
     const on = target.closest<HTMLElement>('[data-page]');
+    if (twice(e)) return;
     if (!on) return onBeside?.();
     const rect = on.getBoundingClientRect();
-    onTap(Number(on.dataset.page) - 1, e.clientX - rect.left, e.clientY - rect.top);
+    const [sheet, x, y] = [Number(on.dataset.page) - 1, e.clientX - rect.left, e.clientY - rect.top];
+    const el = box.current!;
+    before.current = { sheet, x, y, wide: el.clientWidth, left: el.scrollLeft, clientX: e.clientX, clientY: e.clientY, atY: e.clientY - el.getBoundingClientRect().top, since: e.timeStamp };
+    onTap(sheet, x, y);
   };
 
-  const whole = Math.max(width + 16, view.width);
   return (
     <div ref={box} data-scroll className="flex-1 min-h-0 min-w-0 overflow-auto relative touch-pan-x touch-pan-y overscroll-contain select-none [overflow-anchor:none]" onClick={tap}
       onScroll={(e) => { setTop(e.currentTarget.scrollTop); if (!pinch.current) { hold(view.width / 2, view.height / 3); onPlace({ page: held.current.page, part: held.current.part }); } }}>
       <div ref={inner} className="relative" style={{ height: total, width: whole }}>
         {view.width > 0 && tops.slice(first, last + 1).map((_, i) => sheet(first + i, first + i >= seen[0] && first + i <= seen[1], first + i - current))}
-        {view.width > 0 && over(box, gesture, Math.max(8, (whole - width) / 2), sheetAt)}
+        {view.width > 0 && over(box, gesture, aside, sheetAt)}
       </div>
     </div>
   );

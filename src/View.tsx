@@ -14,7 +14,7 @@ export function Box({ name, className, onClose, children }: { name: string; clas
   }, []);
   return (
     <dialog ref={dialog} tabIndex={-1} aria-label={name} onClose={onClose} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
-      className={`card m-0 fixed top-16 p-0 max-w-[calc(100vw-16px)] max-h-[calc(100dvh-72px)] overflow-y-auto text-[#e8ecf3] text-base shadow-xl outline-none ${className}`}>
+      className={`card m-0 fixed top-16 small:top-2 p-0 max-w-[calc(100vw-16px)] max-h-[calc(100dvh-72px)] small:max-h-[calc(100dvh-16px)] overflow-y-auto text-[#e8ecf3] text-base shadow-xl outline-none ${className}`}>
       <div className="p-4 space-y-4 [&_.btn]:min-h-11 [&_.btn]:!text-sm [&_.btn]:!px-3">{children}</div>
     </dialog>
   );

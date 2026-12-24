@@ -1,4 +1,4 @@
-import { MouseEvent, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ComponentProps, MouseEvent, memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { Book, Page, Touched } from './book';
 import { Covers } from './Covers';
 import type { Over, Target } from './Pages';
@@ -13,7 +13,7 @@ const TITLE = 24; // over a title that was gone to
 const LINE = 38; // the widest column, in letters of the size of the font
 
 /** An EPUB: its chapters as text, one under the other. The zoom is of the letters, and the lines always fit the screen. */
-export function Chapters({ file, book, zoom, target, touched, found, start, onPlace, onZoom, onPlaceSeen, onPrinted, onTouch, onDrawn, over }: {
+export function Chapters({ file, book, zoom, target, touched, found, start, onPlace, onZoom, onPlaceSeen, onPrinted, onTouch, onDrawn, over, room, second }: {
   /** The EPUB, which has the pictures. */
   file: Blob;
   book: Book;
@@ -34,12 +34,15 @@ export function Chapters({ file, book, zoom, target, touched, found, start, onPl
   onTouch: (page: Page | null, x: number, y: number, scale: number) => void;
   onDrawn: (sheet: number, ms: number) => void;
   over: Over;
+  /** As in `Pages`. */
+  room: number;
+  second: ComponentProps<typeof Scroller>['second'];
 }) {
   const [view, setView] = useState({ width: 0, height: 0 });
   const [paper] = useState(() => new Paper(blocksOf(book.contents), book.contents, (i, ms) => onDrawn(i + 1, ms)));
   const { blocks } = paper;
   useEffect(() => { paper.open(); return () => paper.close(); }, []);
-  const width = Math.max(200, Math.min(view.width - 16, Math.round(LINE * FONT * zoom)));
+  const width = Math.max(200, Math.min((room || view.width) - 16, Math.round(LINE * FONT * zoom)));
   const first = useMemo((): Spot | null => {
     if (!start || !book.contents[start.page]) return null;
     const offset = start.part * book.contents[start.page].text.length;
@@ -87,7 +90,7 @@ export function Chapters({ file, book, zoom, target, touched, found, start, onPl
   };
   const [enlarged, setEnlarged] = useState<Picture | null>(null);
   return (<>
-    <Scroller view={view} onView={setView} width={width} tops={tops} total={total} zoom={zoom} target={goal} topOf={topOf} start={first} onZoom={onZoom}
+    <Scroller room={room} second={second} view={view} onView={setView} width={width} tops={tops} total={total} zoom={zoom} target={goal} topOf={topOf} start={first} onZoom={onZoom}
       onShown={() => { if (paper.turn !== turn) setTurn(paper.turn); }} // those just rendered were measured after the places were given
       onPlace={({ page: i, part }) => { const [{ page }, at] = [blocks[i], placeAt(i, part * paper.height(i))]; onPrinted(printed(i, at)); onPlace({ page, part: at / (book.contents[page].text.length || 1) }); }}
       onSheet={(i) => { reading.current = i; onPlaceSeen(blocks[i].page + 1, blocks[i].start, blocks[i].end); }}

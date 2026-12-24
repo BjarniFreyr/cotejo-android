@@ -1,4 +1,4 @@
-import { RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ComponentProps, RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './index.css';
 import { pageLabel } from './types';
@@ -15,7 +15,8 @@ import { Cited, CitedList, Kept, MarkList, Search, nothingAsked } from './Lists'
 import { COLORS, Kind, completed, findMark, lostFrom, newKey, newMark, onText, printedAt, rangeOfMark, statesOf, textOf, withChanges, withZotero } from './marks';
 import { Chapters } from './Chapters';
 import { Counting, Goto } from './Goto';
-import { Over, Pages, Target } from './Pages';
+import { EMPTY, Over, Pages, Target } from './Pages';
+import { usePhone } from './phone';
 import { Selected, Selection } from './Selection';
 import { Toast } from './Toast';
 import { LARGEST, SMALLEST, Theme, View } from './View';
@@ -104,7 +105,6 @@ function App() {
 }
 
 const NO_PLACE = 'Não dá para destacar neste capítulo';
-const EMPTY = 30; // pixels without a word around, three times fewer up and down: between two lines is still text
 const MAX_RECENT = 8;
 const MAX_PASSAGE = 6000; // characters: that of a citation in Stacks
 /** What was done, to be undone: to a highlight, or to what was wanted of some citations. */
@@ -160,7 +160,9 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   const [counting, setCounting] = useState<Counting>('printed');
   /** Only the pages, without the bar or the panel, except for what is touched. */
   const [alone, setAlone] = useState(false);
-  const [side, setSide] = useState<Side>(book ? 'lists' : null);
+  /** On a small screen the pages have all of it until something is asked for. */
+  const phone = usePhone();
+  const [side, setSide] = useState<Side>(book && !phone ? 'lists' : null);
   const [tab, setTab] = useState<Tab>('cited');
   /** What each list was asked and how far it was scrolled, for when it comes back. The lists change it by themselves, so that writing in one does not render the pages. */
   const lists = useRef<Kept>(null as never);
@@ -214,6 +216,25 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
     pages.scrollTop += Math.min(pages.getBoundingClientRect().top - pagesTop.current, pages.scrollTop); // the beginning of the book stays at the top
   }, [alone, panel === 'search']);
   useLayoutEffect(() => { pagesTop.current = body.current!.querySelector('[data-scroll]')!.getBoundingClientRect().top; });
+  // On a small screen the panel leaves little of the pages, which keep their size: what was touched is brought to what is seen of them, and goes back when the panel does.
+  const tapped = useRef<{ x: number; y: number } | null>(null);
+  const moved = useRef<{ from: [number, number]; to: [number, number] } | null>(null);
+  useLayoutEffect(() => {
+    const el = body.current!.querySelector('[data-scroll]')!;
+    if (panel === 'detail' && phone) {
+      const at = tapped.current ?? el.querySelector('[data-selected]')?.getBoundingClientRect();
+      const { left, top, width, height } = el.getBoundingClientRect();
+      const from: [number, number] = [el.scrollLeft, el.scrollTop];
+      if (at && at.x > left + width - 48) el.scrollLeft += at.x - left - width * 0.6;
+      if (at && at.y > top + height - 64) el.scrollTop += at.y - top - height / 2;
+      moved.current = { from, to: [el.scrollLeft, el.scrollTop] };
+    } else if (!panel && moved.current) {
+      const { from, to } = moved.current;
+      moved.current = null;
+      // With more to be seen, the browser may have moved it by itself.
+      if (Math.abs(el.scrollTop - to[1]) < 2 && Math.abs(el.scrollLeft - Math.min(to[0], el.scrollWidth - el.clientWidth)) < 2) el.scrollTo(...from);
+    }
+  }, [!panel]);
   const turnAlone = () => setAlone(!alone);
   // Each list comes back as far down as it was.
   const list = useRef<HTMLDivElement>(null);
@@ -337,7 +358,18 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
     <Selection box={box} gesture={gesture} geometry={geometry} color={color} selected={selected} onBegin={() => setTold(null)} onAdjust={adjust} onMark={mark}
       onCopy={(range) => copy(textOf(pages, range)).then((done) => setNotice(done ? 'Trecho copiado' : 'Não consegui copiar o trecho'))} />
   );
+  /** What the panel had before a tap, for when another one follows it at once. */
+  const had = useRef({ side, tab });
+  const second = useRef(null) as NonNullable<ComponentProps<typeof Pages>['second']>;
+  const twice = () => {
+    setTouched(null);
+    setQueue(null);
+    setSide(had.current.side);
+    setTab(had.current.tab);
+    return !alone && !!had.current.side;
+  };
   const touchedAt = (content: Page | null, x: number, y: number, scale: number) => {
+    had.current = { side, tab };
     const t = content && touch(book!, content, x, y, 18 / scale);
     const to = content && !t ? linkAt(content, x, y) : null;
     if (to) go(...to, true);
@@ -346,7 +378,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
     setTouched(t);
     setQueue(null);
     writing.current = '';
-    if (!t || alone || side === 'search') return;
+    if (!t || alone || side === 'search' || (phone && !side)) return;
     setSide('lists');
     if (tab === 'outline') setTab('cited');
   };
@@ -354,6 +386,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   const comment = (key: string) => {
     setTold(null);
     writing.current = key;
+    tapped.current = null;
     setTouched({ citations: [], note: null, mark: key });
     setQueue(null);
     if (!side || side === 'search') return;
@@ -419,39 +452,40 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
 
   return (
     <div className="h-dvh flex flex-col text-base" data-theme={theme}>
-      {!alone && <header className="flex flex-wrap items-center gap-2 p-2 border-b border-line bg-card [&_[aria-pressed=true]]:!border-accent [&_.btn]:min-h-10 [&_.btn]:!py-2 [&_.btn]:!px-3 [&_.btn]:!text-sm">
-        <button className="btn" onClick={onClose}>Fechar</button>
-        {back.length > 0 && <button className="btn btn-primary" onClick={comeBack}>← Voltar</button>}
-        {past.length > 0 && <button className="btn" aria-label="Desfazer a última mudança" onClick={undo}>↶ Desfazer</button>}
-        <p className="flex-1 min-w-24 truncate text-sm text-muted" role="status">{notice || (book?.work.title ?? shelved.title)}</p>
-        <button className="btn tabular-nums" onClick={() => { left.current = false; setBox('goto'); }}>{label ? `p. ${label}` : epub ? 'Parte' : 'PDF'} · {page}/{count}</button>
+      {!alone && <header className="flex flex-wrap small:flex-nowrap items-center gap-2 small:gap-1 p-2 small:p-1 border-b border-line bg-card [&_[aria-pressed=true]]:!border-accent [&_.btn]:min-h-10 [&_.btn]:!py-2 [&_.btn]:!px-3 small:portrait:[&_.btn]:!px-2.5 [&_.btn]:!text-sm">
+        <button className="btn" onClick={onClose}><span className="small:portrait:sr-only">Fechar</span><span aria-hidden className="hidden small:portrait:inline">✕</span></button>
+        {back.length > 0 && <button className="btn btn-primary" onClick={comeBack}>←<span className="small:sr-only"> Voltar</span></button>}
+        {past.length > 0 && <button className="btn" aria-label="Desfazer a última mudança" onClick={undo}>↶<span className="small:sr-only"> Desfazer</span></button>}
+        <p className="flex-1 min-w-24 small:min-w-0 truncate text-sm text-muted" role="status">{(!phone && notice) || (book?.work.title ?? shelved.title)}</p>
+        <button className="btn tabular-nums" onClick={() => { left.current = false; setBox('goto'); }}>{label ? <>p. {label}<span className="small:portrait:hidden"> · {page}/{count}</span></> : <><span className="small:portrait:hidden">{epub ? 'Parte' : 'PDF'} · </span>{page}/{count}</>}</button>
         {book && <button className="btn" aria-label="Buscar no livro" aria-pressed={side === 'search'} onClick={showSearch}><svg className="w-5 h-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round"><circle cx="8.5" cy="8.5" r="5.5" /><path d="M13 13l4.5 4.5" /></svg></button>}
-        {book && <button className="btn" aria-pressed={side === 'lists'} onClick={() => show('lists')}>Painel</button>}
-        {book && <button className="btn relative" aria-pressed={side === 'zotero'} onClick={() => show('zotero')}>Zotero{waiting > 0 && ` · ${waiting}`}{stuck > 0 && <span className="text-[#ffb4b4]"> · {stuck} para escolher</span>}<Connection small /></button>}
+        {book && <button className="btn" aria-pressed={side === 'lists'} onClick={() => show('lists')}><span className="small:portrait:sr-only">Painel</span><span aria-hidden className="hidden small:portrait:inline">☰</span></button>}
+        {book && <button className="btn relative" aria-pressed={side === 'zotero'} onClick={() => show('zotero')}><span className="small:portrait:sr-only">Zotero</span><span aria-hidden className="hidden small:portrait:inline">Z</span>{waiting > 0 && ` · ${waiting}`}{stuck > 0 && <span className="text-[#ffb4b4]"> · {stuck}<span className="small:sr-only"> para escolher</span></span>}<Connection small /></button>}
         <button className="btn" aria-label="Aparência" aria-haspopup="dialog" onClick={() => setBox('view')}>Aa</button>
       </header>}
       {opened.warning && <p className="error !my-0 !rounded-none">{opened.warning}</p>}
       {trouble && <p className="error !my-0 !rounded-none" role="alert">{trouble}</p>}
       <div ref={body} className="relative flex-1 min-h-0 flex landscape:flex-row portrait:flex-col">
         {/* Apart from the panel, so that what is at the foot of the pages is never over it, nor under it. */}
-        <div className="relative flex-1 min-w-0 min-h-0 flex">
-          {!doc ? <Chapters file={opened.file} book={book!} zoom={zoom} target={target} touched={touched} found={side === 'search' ? found : null} start={shelved.place} onPlace={(place) => later({ place })} onZoom={setZoom} onPlaceSeen={(page, from, to) => { setPage(page); setStretch([from, to]); }} onPrinted={setPrinted}
+        <div className="relative flex-1 min-w-0 min-h-0 flex" onClickCapture={(e) => { tapped.current = { x: e.clientX, y: e.clientY }; }}>
+          {!doc ? <Chapters room={phone} second={second} file={opened.file} book={book!} zoom={zoom} target={target} touched={touched} found={side === 'search' ? found : null} start={shelved.place} onPlace={(place) => later({ place })} onZoom={setZoom} onPlaceSeen={(page, from, to) => { setPage(page); setStretch([from, to]); }} onPrinted={setPrinted}
             onDrawn={(n, ms) => { drawn.current.push({ page: n, ms }); }} onTouch={touchedAt} over={over} />
-          : <Pages doc={doc} book={book} sizes={sizes} zoom={zoom} target={target} touched={touched} found={side === 'search' ? found : null} start={shelved.place} onPlace={(place) => later({ place })} onZoom={setZoom} onPage={setPage}
+          : <Pages room={phone} second={second} onTwice={twice} doc={doc} book={book} sizes={sizes} zoom={zoom} target={target} touched={touched} found={side === 'search' ? found : null} start={shelved.place} onPlace={(place) => later({ place })} onZoom={setZoom} onPage={setPage}
             onSize={(n, s) => setSizes((all) => (all[n - 1].width === s.width && all[n - 1].height === s.height ? all : all.with(n - 1, { ...s, label: '' })))}
             onDrawn={(n, ms) => { drawn.current.push({ page: n, ms }); }}
             onTouch={touchedAt} over={over} />}
           {/* Neither is inside what scrolls, so a touch on them begins no selection. */}
           {alone && <button className="absolute left-0 top-0 z-20 w-11 h-11 flex items-center justify-center" aria-label="Mostrar a barra" onClick={turnAlone}><span className="w-8 h-8 rounded-full bg-raised border border-muted text-white text-sm leading-[30px] text-center opacity-60">▾</span></button>}
           <div className="absolute inset-x-2 bottom-4 z-20 flex flex-col items-center gap-2 pointer-events-none">
-            {alone && notice && <p className="card px-4 py-2 text-sm shadow-xl" role="status">{notice}</p>}
+            {(alone || phone > 0) && notice && <p className="card px-4 py-2 text-sm shadow-xl" role="status">{notice}</p>}
             {toast && <Toast key={past.length} said={toast.said} onUndo={undo} onGone={() => setTold(null)}
               onCodes={toast.made ? () => { setTold(null); setPicking(toast.made!); } : undefined} onComment={toast.made ? () => comment(toast.made!) : undefined} />}
           </div>
         </div>
         {panel && (
           // On a screen that stands, the search is at the top, as the keyboard covers the bottom.
-          <aside className={`landscape:w-[360px] landscape:border-l portrait:h-[38%] ${panel === 'search' ? 'portrait:-order-1 portrait:border-b' : 'portrait:border-t'} border-line bg-card shrink-0 flex flex-col`}>
+          <aside onClickCapture={(e) => { if (second.current?.(e) != null) e.stopPropagation(); /* the second of two taps, on what the first one opened */ }}
+            className={`landscape:w-[360px] small:landscape:w-[46%] landscape:border-l portrait:h-[38%] small:portrait:h-1/2 ${panel === 'search' ? 'portrait:-order-1 portrait:border-b' : 'portrait:border-t'} border-line bg-card shrink-0 flex flex-col`}>
             {panel === 'lists' && (
               <div className="flex gap-1 p-2 border-b border-line shrink-0" role="group" aria-label="Listas do livro">
                 {TABS.filter(([t]) => t !== 'outline' || book!.outline.length).map(([t, name]) => <button key={t} className={`tab flex-1 min-h-10 text-sm ${tab === t ? 'bg-raised !text-white' : ''}`} aria-pressed={tab === t} onClick={() => setTab(t)}>{name}</button>)}

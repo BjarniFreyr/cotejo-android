@@ -1,5 +1,10 @@
 @import "tailwindcss";
 
+/* The screen of a phone, either way up: the same as in phone.ts. */
+@custom-variant small {
+  @media (max-width: 599px), (max-height: 479px) { @slot; }
+}
+
 @theme {
   --color-page: #0e1014;
   --color-card: #11141a;

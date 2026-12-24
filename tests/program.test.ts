@@ -30,7 +30,7 @@ test('the program and the book open without internet, where the reading stopped,
   expect(await b.run<string>('document.querySelector("textarea").value')).toBe('um comentário');
   await press('Fechar');
   await library();
-  expect(await text()).toContain('1 destaque feito aqui');
+  await b.until('the list', async () => (await text()).includes('1 destaque feito aqui'));
   expect(await text()).toContain('Pronto para abrir sem internet');
   await b.shot('library');
   fine();
