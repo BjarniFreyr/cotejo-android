@@ -1,12 +1,12 @@
 // The codes themselves: the tree of them, beside the list of the highlights, and the boxes to make, change, join and delete them. What each does is in `edits.ts`.
-import { FormEvent, RefObject, useMemo, useRef, useState } from 'react';
+import { FormEvent, RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import type { Book } from './book';
 import { Code, above, clean, keyOf, nameOf, pathOf, search, tagFor } from './codes';
 import { useConfirm } from './Confirm';
 import { CODE_COLORS, Move, NewEdit, below, countCodes, moveTo, removal, shownCodes } from './edits';
 import { Chip, Count, Field, Kept, useAsked } from './Lists';
 import { Dot, Path } from './Picker';
-import { NO_CODE, marksOf } from './search';
+import { ALL_MARKS, NO_CODE, filterMarks, marksOf } from './search';
 import { Box } from './View';
 
 const pretty = (path: string) => path.split('/').join(' › ');
@@ -20,55 +20,98 @@ export const MarkViews = ({ codes, onCodes }: { codes: boolean; onCodes: (codes:
   </div>
 );
 
-/** The codes as a tree, with how many highlights of the book have each, or one under it. A touch on one lists them. */
+/** What was just made, or has a new name, is there to be seen in the tree: with what it is under open, also if it is empty, and with no search that leaves it out. */
+export function reveal({ codes }: Kept, key: string) {
+  above(key).forEach((up) => codes.open.add(up));
+  codes.made.push(key);
+  codes.look = key;
+  if (clean(codes.said) && !search([{ key, tag: '', path: key, color: '', memo: '' }], codes.said).length) { codes.said = ''; codes.cleared++; }
+}
+
+const Icon = ({ d }: { d: string }) => <svg className="w-5 h-5" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d={d} /></svg>;
+
+/** The codes as a tree, with how many highlights of the book have each, or one under it. A touch on one lists them, or chooses it with others. */
 export function Catalogue({ book, codes, kept, hide, blocked, waiting, onHide, onChoose, onOpen }: {
   book: Book; codes: Code[]; kept: RefObject<Kept>; /** Only the codes that this book has. */ hide: boolean; /** Why they cannot be changed now; empty when they can. */ blocked: string; /** How many changes to the codes Zotero does not have. */ waiting: number;
-  onHide: (hide: boolean) => void; /** The key of a code, or `NO_CODE`. */ onChoose: (key: string) => void; onOpen: (what: Opened) => void;
+  onHide: (hide: boolean) => void; /** The keys of some codes, or `NO_CODE`. */ onChoose: (keys: string[]) => void; onOpen: (what: Opened) => void;
 }) {
-  const [{ said, open }, ask] = useAsked(kept, 'codes');
+  const [{ said, open, picking, made, cleared }, ask] = useAsked(kept, 'codes');
+  const [{ codes: picked }, pick] = useAsked(kept, 'marks');
+  const root = useRef<HTMLElement>(null);
   const all = useMemo(() => marksOf(book.contents), [book.contents]);
   const counts = useMemo(() => countCodes(all.map((l) => l.mark)), [all]);
   const bare = useMemo(() => all.filter((l) => !l.mark.tags.some((t) => counts.has(keyOf(t)))).length, [all, counts]);
   const parents = useMemo(() => new Set(codes.flatMap((c) => above(c.key))), [codes]);
   const found = clean(said) ? search(codes, said) : null;
-  const shown = shownCodes(codes, { found, open, counts: hide ? counts : null });
+  const full = new Map([...made.flatMap((key) => [key, ...above(key)]).map((key): [string, number] => [key, 0]), ...counts]);
+  const shown = shownCodes(codes, { found, open, counts: hide ? full : null });
+  const hidden = hide ? codes.filter((c) => !full.has(c.key)).length : 0;
+  const listed = useMemo(() => (picked.length ? filterMarks(all, { ...ALL_MARKS, codes: picked }).length : 0), [all, picked]);
   const turn = (key: string) => { const next = new Set(open); if (!next.delete(key)) next.add(key); ask({ open: next }); };
+  /** One more, or one less. What is under it goes with it, and is not chosen by itself. */
+  const choose = (key: string) => pick({ codes: picked.includes(key) ? picked.filter((k) => k !== key) : [...picked.filter((k) => !above(k).includes(key)), key] });
+  // It may take a moment to be in the tree, and then it is looked for once.
+  useEffect(() => {
+    const row = kept.current.codes.look && root.current!.querySelector(`[data-tree="${CSS.escape(kept.current.codes.look)}"]`);
+    if (!row) return;
+    kept.current.codes.look = '';
+    row.scrollIntoView({ block: 'nearest' });
+    row.animate([{ backgroundColor: '#1d5fb8a0' }, { backgroundColor: 'transparent' }], { duration: 2500, easing: 'ease-in' });
+  });
+  const tick = (on: boolean, faded = false) => <span className={`w-5 h-5 shrink-0 rounded border text-sm leading-[18px] text-center ${on ? 'bg-[#1d5fb8] border-[#1d5fb8] text-white' : 'border-muted'} ${faded ? 'opacity-50' : ''}`} aria-hidden>{on ? '✓' : ''}</span>;
   return (
-    <section aria-label="Códigos" data-said={said}>
-      {codes.length > 0 && <Field name="Buscar um código" value={said} onSay={(said) => ask({ said })} />}
-      <div className="flex flex-wrap gap-2 mt-2 [&_.btn]:!text-sm [&_.btn]:min-h-10 [&_.btn]:!px-3">
-        <button className="btn btn-primary" disabled={!!blocked} onClick={() => onOpen({ under: '' })}>+ Novo código</button>
-        {codes.length > 0 && <Chip on={hide} onClick={() => onHide(!hide)}>Ocultar vazios</Chip>}
-        {parents.size > 0 && !found && (
+    <section ref={root} aria-label="Códigos" data-said={said}>
+      {codes.length > 0 && <Field key={cleared} name="Buscar um código" value={said} onSay={(said) => ask({ said })} />}
+      <div className={`flex flex-wrap gap-2 py-2 [&_.btn]:!text-sm [&_.btn]:min-h-10 ${picking ? 'sticky -top-4 z-10 bg-card' : ''}`}>
+        {picking ? (
           <>
-            <button className="btn" disabled={[...parents].every((key) => open.has(key))} onClick={() => ask({ open: new Set(parents) })}>Expandir todos</button>
-            <button className="btn" disabled={!open.size} onClick={() => ask({ open: new Set() })}>Recolher todos</button>
+            <button className="btn btn-primary !px-3" disabled={!picked.length} onClick={() => onChoose(picked)}>{picked.length ? `Ver ${many(listed, 'destaque', 'destaques')}` : 'Escolha códigos'}</button>
+            <button className="btn !px-3" onClick={() => { pick({ codes: [] }); ask({ picking: false }); }}>Cancelar</button>
           </>
+        ) : (
+          <>
+            <button className="btn btn-primary !px-3" disabled={!!blocked} onClick={() => onOpen({ under: '' })}>+ Novo</button>
+            {codes.length > 1 && <button className="btn !px-3" onClick={() => { pick({ codes: [] }); ask({ picking: true }); }}>Selecionar</button>}
+          </>
+        )}
+        {parents.size > 0 && !found && (
+          <div className="flex gap-2 ml-auto">
+            <button className="btn w-10 !px-0 flex items-center justify-center" aria-label="Expandir todos" title="Expandir todos" disabled={[...parents].every((key) => open.has(key))} onClick={() => ask({ open: new Set(parents) })}><Icon d="M6 7l4-4 4 4M6 13l4 4 4-4" /></button>
+            <button className="btn w-10 !px-0 flex items-center justify-center" aria-label="Recolher todos" title="Recolher todos" disabled={!open.size} onClick={() => ask({ open: new Set() })}><Icon d="M6 3l4 4 4-4M6 17l4-4 4 4" /></button>
+          </div>
         )}
       </div>
       {blocked && <p className="text-sm text-muted mt-3">{blocked}</p>}
       {!codes.length ? <p className="text-sm text-muted mt-3">Ainda não há códigos. Crie o primeiro aqui, ou ao tocar num destaque.</p>
-        : <Count>{many(codes.length, 'código', 'códigos')} · {codes.filter((c) => counts.has(c.key)).length.toLocaleString('pt-BR')} neste livro{waiting > 0 && ` · ${many(waiting, 'mudança espera', 'mudanças esperam')} o envio`}</Count>}
+        : (
+          <div className="flex items-center gap-2">
+            <div className="flex-1 min-w-0"><Count>{picked.length > 0 && picking && `${many(picked.length, 'escolhido', 'escolhidos')} · `}{many(codes.length, 'código', 'códigos')} · {codes.filter((c) => counts.has(c.key)).length.toLocaleString('pt-BR')} neste livro{hidden > 0 && ` · ${many(hidden, 'oculto', 'ocultos')}`}{waiting > 0 && ` · ${many(waiting, 'mudança espera', 'mudanças esperam')} o envio`}</Count></div>
+            <Chip on={hide} onClick={() => { ask({ made: [] }); onHide(!hide); }}>Ocultar vazios</Chip>
+          </div>
+        )}
       {bare > 0 && !found && (
-        <button className="row w-full min-h-11 px-2 py-1.5 flex items-center gap-2.5 text-left text-sm text-muted" onClick={() => onChoose(NO_CODE)}><span className="flex-1">Destaques sem código</span><span className="tabular-nums">{bare}</span></button>
+        <button className="row w-full min-h-11 px-2 py-1.5 flex items-center gap-2.5 text-left text-sm text-muted" aria-pressed={picking ? picked.includes(NO_CODE) : undefined} onClick={() => (picking ? choose(NO_CODE) : onChoose([NO_CODE]))}><span className="flex-1">Destaques sem código</span><span className="tabular-nums">{bare}</span>{picking && <span className="w-11 -mr-2 flex justify-center">{tick(picked.includes(NO_CODE))}</span>}</button>
       )}
       <ul aria-label="Códigos">
         {shown.map((c) => {
           const n = counts.get(c.key) ?? 0;
           const inside = parents.has(c.key);
           const isOpen = !!found || open.has(c.key);
+          const within = picking && above(c.key).some((up) => picked.includes(up)); // it goes with what it is under
+          const on = picking && (within || picked.includes(c.key));
           return (
-            <li key={c.key} data-tree={c.key} className="flex items-stretch border-b border-line" style={{ paddingLeft: Math.min(above(c.key).length, 5) * 16 }}>
+            <li key={c.key} data-tree={c.key} className="flex items-stretch border-b border-line scroll-my-16" style={{ paddingLeft: Math.min(above(c.key).length, 5) * 16 }}>
               {inside && !found ? <button className="w-10 shrink-0 text-2xl leading-none text-muted" aria-expanded={isOpen} aria-label={`${isOpen ? 'Recolher' : 'Expandir'} ${pretty(c.path)}`} onClick={() => turn(c.key)}>{isOpen ? '▾' : '▸'}</button> : <span className="w-10 shrink-0" />}
-              <button className={`row flex-1 min-w-0 min-h-11 pr-1 py-1.5 flex items-center gap-2 text-left text-sm ${n ? '' : 'text-muted'}`} aria-label={`Ver ${pretty(c.path)}`} onClick={() => onChoose(c.key)}>
+              <button className={`row flex-1 min-w-0 min-h-11 pr-1 py-1.5 flex items-center gap-2 text-left text-sm ${n ? '' : 'text-muted'}`} aria-label={`${picking ? 'Escolher' : 'Ver'} ${pretty(c.path)}`} aria-pressed={picking ? on : undefined} disabled={within} onClick={() => (picking ? choose(c.key) : onChoose([c.key]))}>
                 <Dot color={c.color} />
                 <span className="flex-1 min-w-0">
                   <span className="block break-words">{nameOf(c.path)}</span>
                   {c.memo && <span className="block truncate text-xs text-muted">{c.memo}</span>}
                 </span>
                 <span className="tabular-nums text-muted">{n || ''}</span>
+                {picking && <span className="w-10 flex justify-center">{tick(on, within)}</span>}
               </button>
-              <button className="w-11 shrink-0 text-xl leading-none text-muted disabled:opacity-40" disabled={!!blocked} aria-label={`Editar ${pretty(c.path)}`} aria-haspopup="dialog" onClick={() => onOpen({ key: c.key })}>⋮</button>
+              {!picking && <button className="w-11 shrink-0 text-xl leading-none text-muted disabled:opacity-40" disabled={!!blocked} aria-label={`Editar ${pretty(c.path)}`} aria-haspopup="dialog" onClick={() => onOpen({ key: c.key })}>⋮</button>}
             </li>
           );
         })}

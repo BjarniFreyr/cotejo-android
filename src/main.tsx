@@ -4,8 +4,8 @@ import './index.css';
 import { pageLabel } from './types';
 import { Range, beginningOf, citedKey, passageOf, wordAt } from './text';
 import { Book, Mark, Page, Touched, isEpub, linkAt, openBook, touch } from './book';
-import { Catalogue, CodeBox, MarkViews, OnEdit, Opened as OpenedCode } from './Catalogue';
-import { above, codesOf, isCode, keyOf, withCode, withoutCode } from './codes';
+import { Catalogue, CodeBox, MarkViews, OnEdit, Opened as OpenedCode, reveal } from './Catalogue';
+import { codesOf, isCode, keyOf, withCode, withoutCode } from './codes';
 import { Connection } from './Connection';
 import { Move, NO_CODES, applied, hasUnder, movedKey, movedState, movesOf } from './edits';
 import { Correct } from './Correct';
@@ -120,7 +120,6 @@ type Tab = 'cited' | 'marks' | /** Those same highlights, by their codes: it has
 const TABS: [Tab, string][] = [['cited', 'Citações'], ['marks', 'Destaques'], ['outline', 'Sumário']];
 const reason = said; // where the name is taken by what a step says
 const LONGER = 8000; // ms before the new name of a code goes to all that Zotero has: enough to undo it
-const isKey = (code: string) => !!code && code !== NO_CODE;
 const NEAR = 1500; // characters: about a screen of an EPUB
 
 function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
@@ -296,7 +295,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
       const step: Step = { edits: made.map((e) => e.id), back, past };
       setPast([...past.map((s) => ('key' in s ? { ...s, before: movedState(s.before, moves), after: movedState(s.after, moves) } : s)), step]);
       setTold({ step, said });
-      await follow(moves);
+      await follow(moves, edits.flatMap((e) => (e.what === 'create' ? keyOf(e.tag) : e.what === 'move' && e.to !== null ? movedKey(e.from, [e]) : [])));
       return true;
     } catch (e) {
       setTrouble(`Não consegui guardar a mudança nos códigos: ${reason(e)}. Tente de novo.`);
@@ -304,10 +303,13 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
     }
   };
   /** What the lists were asked, and the last codes used, go by the new names; and what is seen comes from what was kept. */
-  const follow = async (moves: Move[]) => {
+  const follow = async (moves: Move[], seen: string[] = []) => {
     const { marks, codes } = lists.current;
-    if (isKey(marks.code)) marks.code = movedKey(marks.code, moves);
-    codes.open = new Set([...codes.open].map((k) => movedKey(k, moves)).filter(Boolean));
+    const renamed = (keys: Iterable<string>) => [...new Set([...keys].map((k) => (k === NO_CODE ? k : movedKey(k, moves))).filter(Boolean))];
+    marks.codes = renamed(marks.codes);
+    codes.open = new Set(renamed(codes.open));
+    codes.made = renamed(codes.made);
+    seen.forEach((key) => reveal(lists.current, key));
     if (moves.length) await setSetting('recent', [...new Set(library.recent.map((k) => movedKey(k, moves)).filter(Boolean))]);
     await Promise.all([reload(), loadCodes()]);
     setTrouble('');
@@ -322,8 +324,8 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
         setNotice('Isto já foi ao Zotero, e não dá para desfazer aqui');
         return;
       }
-      // Two that became one do not come apart in what was asked: then nothing is.
-      if (moves.some((m) => isKey(lists.current.marks.code) && (m.to === null || hasUnder([`cod:${lists.current.marks.code}`], m.to.toLowerCase())))) lists.current.marks.code = '';
+      // Two that became one do not come apart in what was asked: that one is asked no more.
+      lists.current.marks.codes = lists.current.marks.codes.filter((code) => code === NO_CODE || !moves.some((m) => m.to === null || hasUnder([`cod:${code}`], m.to.toLowerCase())));
       await follow(back?.filter((e): e is Move => e.what === 'move') ?? []);
     } catch (e) {
       setTrouble(`Não consegui desfazer: ${reason(e)}. Tente de novo.`);
@@ -460,6 +462,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   };
   const gone = useRef(false);
   const known = useRef<KeptCodes | null>(null);
+  const asking = useRef(0);
   const reload = async () => {
     for (;;) {
       const turn = written.current;
@@ -472,11 +475,13 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
     }
   };
   const loadCodes = async () => {
+    const turn = ++asking.current;
     const [codes, recent = [], changes] = await Promise.all([keptCodes(), setting('recent'), allChanges()]);
     const stamp = ({ library, account, book, edits }: KeptCodes) => JSON.stringify([library, !!account, book?.at, edits.map((e) => [e.id, e.what === 'move' && e.stage])]);
     if (gone.current || (known.current?.book && stamp(known.current) === stamp(codes))) return;
     // Zotero has other names of the codes, and so has what is kept of it. That comes first, or the old ones would be seen for a moment.
     if (known.current && movesOf(known.current.edits).length > movesOf(codes.edits).length) await reload();
+    if (turn !== asking.current) return; // it was asked again meanwhile, and that has what is newer
     known.current = codes;
     if (!gone.current) setLibrary({ ...codes, recent, waiting: changes.flatMap((c) => c.now?.tags ?? []) });
   };
@@ -572,7 +577,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
                       onCode={blocked ? undefined : (key) => setCoded({ key })} onCopy={(text) => copy(text).then((done) => setNotice(done ? 'Destaques copiados' : 'Não consegui copiar os destaques'))} />
                     : <Catalogue book={book!} codes={codes} kept={lists} hide={hideEmpty} blocked={blocked} waiting={library.edits.length} onOpen={setCoded}
                       onHide={(hide) => { setHideEmpty(hide); setSetting('hideEmpty', hide).catch(() => {}); }}
-                      onChoose={(code) => { Object.assign(lists.current.marks, ALL_MARKS, { code, shown: SOME }); lists.current.scrolled.marks = 0; setTab('marks'); }} />}
+                      onChoose={(codes) => { Object.assign(lists.current.marks, ALL_MARKS, { codes, shown: SOME }); lists.current.scrolled.marks = 0; setTab('marks'); }} />}
                 </>
               )
               : <CitedList here={here} title={epub ? 'Neste trecho' : 'Nesta página'} citations={citations} kept={lists} doubts={doubts.length} asked={requests.filter((r) => !r.withdrawn).length} lost={lost} onCheck={() => check(doubts.map((c) => c.id), 0)}
@@ -584,12 +589,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
       {states.has(picking) && <Picker mark={picking} tags={states.get(picking)!.tags} coding={coding} onClose={() => setPicking('')} />}
       {coded && <CodeBox key={JSON.stringify(coded)} of={coded} codes={codes} onOpen={setCoded} onClose={() => setCoded(null)}
         uses={async (key) => new Set([...(await marksWith(key)), ...[...states].filter(([, s]) => hasUnder(s.tags, key)).map(([k]) => `${shelved.id}/${k}`)]).size}
-        onEdit={async (edits, said, back) => {
-          const done = await editCodes(edits, said, back);
-          // What was made or changed is there to be seen in the tree.
-          if (done) for (const e of edits) if (e.what === 'create') above(keyOf(e.tag)).forEach((up) => lists.current.codes.open.add(up));
-          return done;
-        }} />}
+        onEdit={editCodes} />}
       {box === 'view' && <View epub={epub} theme={theme} zoom={zoom} onTheme={(t) => { setTheme(t); setSetting('theme', t).catch(() => {}); }} onZoom={enlarge} onClose={() => setBox(null)}
         onFocus={() => { setBox(null); turnAlone(); setNotice('A barra volta com um toque fora do texto'); }} onMeasures={() => { setBox(null); show('measures'); }} />}
       {box === 'goto' && <Goto book={book} epub={epub} count={count} from={spot()} counting={counting} zoom={zoom} onCounting={setCounting} onGo={look} onZoom={enlarge} onClose={() => setBox(null)} />}

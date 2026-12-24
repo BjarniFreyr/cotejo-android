@@ -50,9 +50,85 @@ test('the tree opens and closes whole, leaves out the empty ones, and a touch li
   fine();
 });
 
+test('a new code is seen at once, whatever the tree was showing', async () => {
+  await library4();
+  const make = async (name: string) => { await press('+ Novo'); await b.send('Input.insertText', { text: name }); await submit(); await closed(); };
+  await press('Ocultar vazios');
+  await has(['mar 2', 'terra 1']);
+  expect(await text()).toContain('1 oculto');
+  await make('Céu/nuvem'); // empty, and under one that is empty too
+  await has(['céu 0', 'céu/nuvem 0', 'mar 2', 'terra 1']);
+  await press('Recolher todos');
+  await b.run(`document.querySelector('aside input').focus()`);
+  await b.send('Input.insertText', { text: 'terra' });
+  await has(['terra 1']);
+  await make('mar/peixe'); // that search does not have it
+  expect(await b.run('document.querySelector("aside input").value')).toBe('');
+  await has(['céu 0', 'mar 2', 'mar/navio 1', 'mar/peixe 0', 'mar/porto 1', 'terra 1']);
+  // One that has another name stays too, and hiding them again hides them.
+  await press('Editar mar › peixe');
+  await fill('input:not([type])', 'alga');
+  await submit();
+  await closed();
+  await has(['céu 0', 'mar 2', 'mar/alga 0', 'mar/navio 1', 'mar/porto 1', 'terra 1']);
+  await press('Ocultar vazios');
+  await press('Ocultar vazios');
+  await has(['mar 2', 'mar/navio 1', 'mar/porto 1', 'terra 1']);
+  // In a long tree it is brought into view.
+  await press('Ocultar vazios');
+  for (const name of ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'zebra']) await make(name);
+  const seen = (key: string) => b.run<boolean>(`(() => { const [r, p] = [document.querySelector('[data-tree="${key}"]').getBoundingClientRect(), document.querySelector('aside > :last-child').getBoundingClientRect()]; return r.top >= p.top && r.bottom <= p.bottom; })()`);
+  expect([await seen('zebra'), await seen('céu')]).toEqual([true, false]);
+  await b.shot('catalogue-made');
+  await make('areia');
+  expect([await seen('areia'), await seen('zebra')]).toEqual([true, false]);
+  // While several are chosen, what shows them stays at hand.
+  await press('Selecionar');
+  await press('Escolher mar');
+  await press('Escolher zebra');
+  expect(await b.run(`(() => { const r = document.querySelector('aside .btn-primary').getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.innerText; })()`)).toBe('Ver 2 destaques');
+  await b.shot('catalogue-picking-long');
+  fine();
+});
+
+test('several codes are chosen, and the list has the highlights of any of them', async () => {
+  await library4();
+  const listed = () => b.run<string[]>('[...document.querySelectorAll("[data-listed]")].map((e) => e.dataset.listed)');
+  const chosen = () => b.run<string[]>('[...document.querySelectorAll("[data-tree] [aria-pressed=true]")].map((e) => e.closest("li").dataset.tree)');
+  await press('Expandir todos');
+  await press('Selecionar');
+  expect(await b.run('document.querySelector("aside .btn-primary").disabled')).toBe(true);
+  await press('Escolher mar › porto');
+  await press('Escolher terra');
+  expect(await chosen()).toEqual(['mar/porto', 'terra']);
+  expect(await text()).toContain('2 escolhidos');
+  await b.shot('catalogue-picking');
+  await press('Ver 2 destaques');
+  expect(await listed()).toEqual(['MARK0002', 'MARK0003']);
+  expect(await b.run('document.querySelector("aside select").selectedOptions[0].innerText')).toBe('2 códigos escolhidos');
+  await b.shot('catalogue-picked');
+  await press('Tirar mar › porto da escolha');
+  expect(await listed()).toEqual(['MARK0002']);
+  // Back in the tree the choice is as it was left. One takes those under it along.
+  await press('Códigos');
+  expect(await chosen()).toEqual(['terra']);
+  await press('Escolher mar › navio');
+  await press('Escolher mar');
+  expect(await chosen()).toEqual(['mar', 'mar/navio', 'mar/porto', 'terra']);
+  await press('Escolher terra');
+  await press('Destaques sem código');
+  await press('Ver 3 destaques');
+  expect(await listed()).toEqual(['MARK0002', 'MARK0003', 'MARK0004']);
+  await press('Códigos');
+  await press('Cancelar');
+  await press('Ver mar › navio');
+  expect(await listed()).toEqual(['MARK0002']);
+  fine();
+});
+
 test('a code and those under it are made in one box, and go to the note without touching the rest of it', async () => {
   await library4();
-  await press('+ Novo código');
+  await press('+ Novo');
   expect(await b.run('document.activeElement.id')).toBe('nome-do-codigo');
   await b.send('Input.insertText', { text: 'Céu' });
   await press('Roxo');

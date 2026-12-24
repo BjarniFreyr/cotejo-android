@@ -132,16 +132,16 @@ export function marksOf(pages: Page[]): Listed[] {
   });
 }
 
-/** What is asked of the highlights. `code` is the key of one, with those under it, or `NO_CODE`; no colours are all of them. */
-export interface MarkFilter { said: string; colors: string[]; code: string; commented: boolean }
+/** What is asked of the highlights. `codes` are the keys of some, each with those under it, or `NO_CODE`: a highlight needs one of them. No colours, or no codes, are all of them. */
+export interface MarkFilter { said: string; colors: string[]; codes: string[]; commented: boolean }
 export const NO_CODE = '/';
-export const ALL_MARKS: MarkFilter = { said: '', colors: [], code: '', commented: false };
-export function filterMarks(all: Listed[], { said, colors, code, commented }: MarkFilter): Listed[] {
+export const ALL_MARKS: MarkFilter = { said: '', colors: [], codes: [], commented: false };
+export function filterMarks(all: Listed[], { said, colors, codes, commented }: MarkFilter): Listed[] {
   const asked = plain(said);
   return all.filter(({ mark, plain }) => {
-    const codes = mark.tags.filter(isCode).map(keyOf);
+    const own = mark.tags.filter(isCode).map(keyOf);
     return (!colors.length || colors.includes(mark.color)) && (!commented || !!mark.comment.trim()) && hasAll(plain, asked)
-      && (!code || (code === NO_CODE ? !codes.length : codes.some((c) => c === code || c.startsWith(`${code}/`))));
+      && (!codes.length || codes.some((code) => (code === NO_CODE ? !own.length : own.some((c) => c === code || c.startsWith(`${code}/`)))));
   });
 }
 

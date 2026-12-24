@@ -63,7 +63,8 @@ test('the highlights are in the order of reading, each once, and are filtered', 
   expect(all.map((l) => [l.mark.key, l.page, l.offset])).toEqual([['A', 1, 0], ['B', 1, 4], ['C', 2, 0], ['D', 2, 5]]);
   const keys = (filter: Partial<typeof ALL_MARKS>) => filterMarks(all, { ...ALL_MARKS, ...filter }).map((l) => l.mark.key).join('');
   expect([keys({}), keys({ said: 'acao' }), keys({ said: 'imperio e' }), keys({ colors: ['#ff6666'] }), keys({ commented: true })]).toEqual(['ABCD', 'B', 'A', 'A', 'A']);
-  expect([keys({ code: 'mar' }), keys({ code: 'mar/navio' }), keys({ code: NO_CODE }), keys({ code: 'mar', said: 'acao' })]).toEqual(['BC', 'B', 'AD', 'B']);
+  expect([keys({ codes: ['mar'] }), keys({ codes: ['mar/navio'] }), keys({ codes: [NO_CODE] }), keys({ codes: ['mar'], said: 'acao' })]).toEqual(['BC', 'B', 'AD', 'B']);
+  expect([keys({ codes: ['mar/navio', NO_CODE] }), keys({ codes: ['mar', 'mar/navio'] }), keys({ codes: ['terra'] })]).toEqual(['ABD', 'BC', '']);
 });
 
 test('the citations are in the order of the book, and are filtered', () => {
