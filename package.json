@@ -10,7 +10,8 @@
     "pack": "uv run --frozen --project ../cotejo/backend python pack",
     "koofr": "uv run --frozen --project ../cotejo/backend python pack/koofr.py",
     "send": "uv run --frozen --project ../cotejo/backend python pack/send.py",
-    "languages": "bun scripts/languages.ts"
+    "languages": "bun scripts/languages.ts",
+    "copies": "bun scripts/copies.ts"
   },
   "dependencies": {
     "fzstd": "0.1.1",

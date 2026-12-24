@@ -94,7 +94,7 @@ export function Translation({ pages, range, epub, onCopy, onClose }: { pages: Pa
         {sentence.length > 0 && <p className="quote border-t border-line pt-2">{sentence.map((s, i) => (s.on ? <b key={i} className="text-white">{s.text}</b> : s.text))}</p>}
         {step === 'waiting' && <p className="text-sm text-muted">Traduzindo…</p>}
         {step === 'bringing' && <p className="text-sm text-muted tabular-nums">Baixando os idiomas… {Math.floor(part * 100)}%. Pode fechar esta caixa e continuar a ler.</p>}
-        {step === 'ask' && <p className="text-sm">Para traduzir de {nameOf(from!)} para {nameOf(into!)}, é preciso baixar {mb} da Mozilla, que faz o Firefox. É só uma vez: depois funciona sem internet, e o texto não sai do aparelho.{!navigator.onLine && ' Agora este aparelho está sem internet.'}</p>}
+        {step === 'ask' && <p className="text-sm">Para traduzir de {nameOf(from!)} para {nameOf(into!)}, é preciso baixar {mb}, do tradutor do Firefox. É só uma vez: depois funciona sem internet, e o texto não sai do aparelho.{!navigator.onLine && ' Agora este aparelho está sem internet.'}</p>}
         {step === 'same' && <p className="text-sm">O trecho parece já estar em {nameOf(into!)}. Se não está, escolha acima de qual idioma traduzir.</p>}
         {WHY[step] && <p className="text-sm">{WHY[step]}</p>}
         {step === 'failed' && <p className="text-sm">{why}</p>}

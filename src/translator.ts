@@ -1,5 +1,5 @@
-// The translator that goes with the program: the one of Firefox, which works in any browser. Its files come once from where Mozilla has them, and what
-// is translated does not leave the device.
+// The translator that goes with the program: the one of Firefox, which works in any browser. Its files come once from beside the program, where
+// `scripts/copies.ts` puts them, and what is translated does not leave the device.
 import Engine from './engine.ts?worker&inline';
 import type { Order, Reply } from './engine';
 import files from './languages.json';
@@ -7,13 +7,13 @@ import { dropPiece, keepPiece, pieceOf, piecesKept } from './store';
 import type { Language } from './translate';
 import { stepsOf } from './translate';
 
-const FROM = 'https://firefox-settings-attachments.cdn.mozilla.net/'; // with those of Zotero and Koofr, the only addresses the page may reach: see the CSP
+const FROM = './idiomas/';
 const PART = 1 << 20; // what is lost when the internet goes, at most
 const AT_ONCE = 4;
 const TRIES = 3;
 const IDLE = 90_000; // ms: then the memory it takes, some 300 MB, goes back
 
-interface Piece { path: string; size: number; hash: string }
+interface Piece { size: number; hash: string }
 const steps = files.steps as Record<string, { model: Piece; lex: Piece; vocab: Piece }>;
 const nameOf = (p: Piece) => p.hash.slice(0, 24);
 const all: Piece[] = [files.engine, ...Object.values(steps).flatMap((s) => [s.model, s.lex, s.vocab])];
@@ -35,18 +35,18 @@ const lacking = async <T extends { name: string }>(all: T[]): Promise<T[]> => {
 };
 const sizeOf = (parts: { start: number; end: number }[]) => parts.reduce((sum, p) => sum + p.end - p.start, 0);
 
-async function fetched(path: string, start: number, end: number): Promise<ArrayBuffer> {
+async function fetched(hash: string, start: number, end: number): Promise<ArrayBuffer> {
   for (let turn = 1; ; turn++) {
     let status = 0;
     try {
-      const answer = await fetch(FROM + path, { headers: { Range: `bytes=${start}-${end - 1}` }, cache: 'no-store', referrerPolicy: 'no-referrer', credentials: 'omit', signal: AbortSignal.timeout(120_000) });
+      const answer = await fetch(`${FROM}${hash}.bin`, { headers: { Range: `bytes=${start}-${end - 1}` }, cache: 'no-store', referrerPolicy: 'no-referrer', credentials: 'omit', signal: AbortSignal.timeout(120_000) });
       status = answer.status;
       if (status === 206) {
         const body = await answer.arrayBuffer();
         if (body.byteLength === end - start) return body;
       } else await answer.body?.cancel();
     } catch { /* the internet went, or it takes too long */ }
-    if (status === 404 || status === 410 || status === 403) throw new Failed('O servidor da Mozilla já não tem os arquivos deste idioma. Veja se há uma versão nova do leitor.');
+    if (status === 404 || status === 410 || status === 403) throw new Failed('O site do leitor já não tem os arquivos deste idioma. Veja se há uma versão nova do leitor.');
     if (turn === TRIES) throw new Failed('Sem internet, ou o servidor não respondeu. O que já veio ficou guardado: tente de novo para continuar.');
     await new Promise((r) => setTimeout(r, turn * 1000));
   }
@@ -84,7 +84,7 @@ async function comes(wanted: Piece[]) {
   await Promise.all(Array.from({ length: AT_ONCE }, async () => {
     for (let part = waiting.shift(); part && !wrong; part = waiting.shift()) {
       try {
-        await keepPiece(part.name, await fetched(part.of.path, part.start, part.end));
+        await keepPiece(part.name, await fetched(part.of.hash, part.start, part.end));
       } catch (e) { wrong = true; throw noRoom(e); }
       done += part.end - part.start;
       tell();

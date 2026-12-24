@@ -1,7 +1,7 @@
 // Bringing the languages of the translator, keeping them, and what is done when something goes wrong.
 import { beforeAll, beforeEach, expect, test } from 'bun:test';
 import { box, fresh, mozilla, pick, pretend, ready, says, share, start, step, word } from './mozilla';
-import { agree, at, b, fine, library, press, site, text } from './setup';
+import { agree, at, b, fine, library, press, text } from './setup';
 
 beforeAll(async () => { await pretend(); });
 beforeEach(async () => { await start(); await fresh(); });
@@ -65,9 +65,7 @@ test('what came before the internet went is kept, and what comes damaged is not 
 });
 
 test('a file that is not what it should be is thrown away', async () => {
-  const { change } = site;
-  site.change = (name, page) => change(name, page).replace(/(path:"[^"]+wasm",size:\d+,hash:")[0-9a-f]{4}/, '$10000');
-  await fresh();
+  mozilla.damaged = true;
   await word(6, 2);
   await press('Traduzir');
   await step('ask');

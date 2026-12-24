@@ -1,20 +1,23 @@
-// A server of languages of our own, in the place of that of Mozilla, and a translator that only says what it was asked. The files are small and
+// Languages of our own, in the place of those of Mozilla that the site has beside the reader, and a translator that only says what it was asked. The files are small and
 // invented, and the page is changed to expect them. With the real ones in the folder that `IDIOMAS` names, each by its SHA-256, both are the real ones.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { address, at, b, go, press, settled, site } from './setup';
 import { wait } from './browser';
 
-const FROM = 'https://firefox-settings-attachments.cdn.mozilla.net/';
 export const REAL = process.env.IDIOMAS ?? '';
 const nothing = () => ({
   asked: [] as { path: string; range: string }[],
-  /** Does something in the middle: gives false for the answer to be lost, or a number to answer with that error. */
+  /** Does something in the middle: gives false for the answer to be cut short, or a number to answer with that error. */
   before: (() => {}) as (path: string) => boolean | number | void,
   slow: 0,
+  /** What comes is not what it should be. */
+  damaged: false,
 });
 export const mozilla = nothing();
 const files = new Map<string, Uint8Array>();
+const hashes = new Map<Uint8Array, string>();
+const hashOf = (file: Uint8Array) => hashes.get(file) ?? hashes.set(file, createHash('sha256').update(file).digest('hex')).get(file)!;
 /** Models have three parts, and the others one. */
 const invented = (path: string, size: number) => new Uint8Array(Buffer.alloc(size > 1e7 ? 2.5 * 2 ** 20 : 5000, path));
 
@@ -42,24 +45,23 @@ export async function start() {
   site.change = (name, text) => name !== 'index.html' || REAL ? text : text.replace(/path:"([^"]+)",size:(\d+),hash:"[0-9a-f]{64}"/g, (_, path, size) => {
     if (!files.has(path)) files.set(path, invented(path, Number(size)));
     const file = files.get(path)!;
-    return `path:"${path}",size:${file.length},hash:"${createHash('sha256').update(file).digest('hex')}"`;
+    return `path:"${path}",size:${file.length},hash:"${hashOf(file)}"`;
   });
-  if (REAL) for (const { path, hash } of listed()) if (!files.has(path) && existsSync(`${REAL}/${hash}`)) files.set(path, readFileSync(`${REAL}/${hash}`));
-  await b.send('Fetch.enable', { patterns: [{ urlPattern: `${FROM}*` }] });
-  b.on('Fetch.requestPaused', async ({ requestId, request }) => {
-    const headers = Object.fromEntries(Object.entries(request.headers as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]));
-    const path = request.url.slice(FROM.length);
-    // The real one answers so, to any site.
-    const answer = (responseCode: number, body: Uint8Array | string = '') => b.send('Fetch.fulfillRequest', { requestId, responseCode, body: Buffer.from(body).toString('base64'), responseHeaders: [{ name: 'Access-Control-Allow-Origin', value: '*' }] }).catch(() => {});
+  if (REAL) for (const { path, hash } of listed()) if (!files.has(path) && existsSync(`${REAL}/${hash}.bin`)) files.set(path, readFileSync(`${REAL}/${hash}.bin`));
+  // As GitHub Pages answers.
+  site.languages = async (name, asked) => {
     if (mozilla.slow) await new Promise((r) => setTimeout(r, mozilla.slow));
-    mozilla.asked.push({ path, range: headers.range });
-    const wrong = mozilla.before(path);
-    if (wrong === false) return b.send('Fetch.failRequest', { requestId, errorReason: 'InternetDisconnected' }).catch(() => {});
-    if (typeof wrong === 'number') return answer(wrong);
-    const range = /^bytes=(\d+)-(\d+)$/.exec(headers.range ?? '');
-    const file = files.get(path);
-    return !file ? answer(404) : range ? answer(206, file.slice(Number(range[1]), Number(range[2]) + 1)) : answer(400);
-  });
+    mozilla.asked.push({ path: name, range: asked });
+    const wrong = mozilla.before(name);
+    if (wrong === false) return new Response('the int', { status: 206 });
+    if (typeof wrong === 'number') return new Response('', { status: wrong });
+    const range = /^bytes=(\d+)-(\d+)$/.exec(asked);
+    const file = [...files.values()].find((f) => `${hashOf(f)}.bin` === name);
+    if (!file || !range) return new Response('', { status: file ? 400 : 404 });
+    const part = Uint8Array.from(file.subarray(Number(range[1]), Number(range[2]) + 1));
+    if (mozilla.damaged) part[0] ^= 1;
+    return new Response(part, { status: 206 });
+  };
 }
 /** Opens the reader again, as the server has it now: the service worker would give the page it kept. */
 export async function fresh() {

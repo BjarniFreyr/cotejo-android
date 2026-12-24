@@ -79,7 +79,7 @@ export async function copied() {
 }
 
 // The program at an address, in a folder, as in GitHub Pages. A test may take it away or put another version in its place.
-export const site = { on: true, change: (_: string, text: string) => text };
+export const site = { on: true, change: (_: string, text: string) => text, languages: null as ((name: string, range: string) => Promise<Response>) | null };
 const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.webmanifest': 'application/manifest+json', '.png': 'image/png' };
 const serve = () => Bun.serve({
   port: 0,
@@ -87,6 +87,7 @@ const serve = () => Bun.serve({
     const path = new URL(request.url).pathname;
     if (!site.on || !path.startsWith('/leitor/')) return new Response('', { status: 503 });
     const name = path.slice(8) || 'index.html';
+    if (site.languages && name.startsWith('idiomas/')) return site.languages(name.slice(8), request.headers.get('range') ?? '');
     const file = Bun.file(join(DIST, name));
     if (!(await file.exists())) return new Response('', { status: 404 });
     const kind = extname(name);
@@ -94,7 +95,8 @@ const serve = () => Bun.serve({
   },
 });
 let server: ReturnType<typeof serve>;
-export const address = () => `http://localhost:${server.port}/leitor/`;
+/** `ADDRESS` is for a test to see the published reader, and not the one built here. */
+export const address = () => process.env.ADDRESS ?? `http://localhost:${server.port}/leitor/`;
 
 /** Gives files to the library, and waits until it is done with them. */
 export async function add(...names: string[]) {
@@ -130,7 +132,7 @@ afterAll(async () => {
 });
 beforeEach(async () => {
   b.problems.length = b.dialogs.length = 0;
-  Object.assign(site, { on: true, change: (_: string, text: string) => text });
+  Object.assign(site, { on: true, change: (_: string, text: string) => text, languages: null });
   await go('about:blank');
   await b.send('Storage.clearDataForOrigin', { origin: new URL(address()).origin, storageTypes: 'all' });
   await go(address());

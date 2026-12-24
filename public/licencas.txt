@@ -1065,8 +1065,9 @@ THE SOFTWARE.
 
 ======== Tradutor do Firefox: Bergamot (mozilla/translations v0.6.0)
 
-O carregador (src/bergamot.js) vem do código do Firefox. O motor e os idiomas são
-baixados da Mozilla pelo aparelho, e estão sob a mesma licença. O código está em
+O carregador (src/bergamot.js) vem do código do Firefox. O motor e os idiomas,
+na pasta idiomas deste site, são cópias sem mudança dos arquivos da Mozilla, e estão
+sob a mesma licença. Este leitor não é da Mozilla, nem tem o apoio dela. O código está em
 https://github.com/mozilla/translations e https://github.com/mozilla-firefox/firefox.
 
 Mozilla Public License Version 2.0

@@ -1,4 +1,4 @@
-// Edge without a window, driven by its own protocol. The touches go in where those of a screen do, so what scrolls is the browser itself.
+// Edge without a window (with one, if `WINDOW` is set: some servers tell the two apart), driven by its own protocol. The touches go in where those of a screen do, so what scrolls is the browser itself.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,7 +12,7 @@ export async function launch() {
   const program = PLACES.find((p) => p && existsSync(p));
   if (!program) throw new Error('No Edge or Chrome: say where it is in BROWSER.');
   const folder = mkdtempSync(join(tmpdir(), 'leitor-'));
-  const child = spawn(program, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${folder}`, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: 'ignore' });
+  const child = spawn(program, [...(process.env.WINDOW ? [] : ['--headless=new']), '--remote-debugging-port=0', `--user-data-dir=${folder}`, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: 'ignore' });
   const until = async <T>(what: string, get: () => T | Promise<T>, ms = 8000): Promise<NonNullable<T>> => {
     for (const end = Date.now() + ms; ; await wait(50)) {
       const got = await get();

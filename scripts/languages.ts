@@ -1,5 +1,5 @@
-// Writes `src/languages.json`: the files with which the reader translates, as Firefox has them now, each with its size and its SHA-256. They stay
-// where Mozilla has them, and the reader takes only what has these. Run it (`bun run languages`) if one of them is no longer there, and try the result.
+// Writes `src/languages.json`: the files with which the reader translates, as Firefox has them now, each with its size and its SHA-256. `copies.ts`
+// puts them beside the reader, which takes only what has these. Run it (`bun run languages`) for those Mozilla has made since, and try the result.
 import { writeFileSync } from 'node:fs';
 import { ALL } from '../src/translate';
 

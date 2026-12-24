@@ -1,9 +1,10 @@
-// The real translator, in the real page. Its files are large and not ours, so this is only tried where they are: `IDIOMAS=<folder>`, each by its SHA-256.
+// The real translator, in the real page. Its files are large, so this is only tried when asked: after `bun run copies`, with `IDIOMAS=dist/idiomas`, or
+// over the published reader, with `ADDRESS`. Do it with `WINDOW=1` and the browser of the user in `BROWSER`: one without a window is not proof.
 import { expect, test } from 'bun:test';
 import { REAL, fresh, start } from './mozilla';
 import { at, b, fine, press } from './setup';
 
-test.skipIf(!REAL)('the translator of Firefox works in the page, with its rules', async () => {
+test.skipIf(!REAL && !process.env.ADDRESS)('the translator of Firefox works in the page, with its rules', async () => {
   await start();
   await fresh();
   const until = async (name: string) => {
