@@ -1,4 +1,4 @@
-import { RefObject, useEffect, useRef, useState } from 'react';
+import { ReactNode, RefObject, useEffect, useRef, useState } from 'react';
 import type { Page } from './book';
 import { Range, wordAt } from './text';
 import { COLORS, Kind, boxesIn } from './marks';
@@ -69,7 +69,7 @@ const same = (a: Range | null, b: Range) => !!a && a.flat().join() === b.flat().
  * Choosing a passage with a finger or a pen, and the bar that says what to do with it. A highlight or a citation that was touched has the same
  * handles, and no bar: what can be done with it is in the side panel. It is drawn over the pages, inside what scrolls.
  */
-export function Selection({ box, gesture, geometry, color, selected, onBegin, onMark, onAdjust, onCopy }: {
+export function Selection({ box, gesture, geometry, color, selected, onBegin, onMark, onAdjust, onCopy, translation }: {
   box: RefObject<HTMLDivElement | null>;
   gesture: RefObject<Gesture | null>;
   geometry: Geometry;
@@ -81,10 +81,13 @@ export function Selection({ box, gesture, geometry, color, selected, onBegin, on
   onAdjust: (of: Selected, range: Range) => void;
   onMark: (range: Range, kind: Kind, color: string) => void;
   onCopy: (range: Range) => void;
+  /** What takes the place of the bar when the passage is to be translated. */
+  translation: (range: Range, onClose: () => void) => ReactNode;
 }) {
   const [chosen, setChosen] = useState<Range | null>(null);
   const [adjusted, setAdjusted] = useState<Range | null>(null); // what was touched, while a handle moves
   const [moving, setMoving] = useState(false);
+  const [translating, setTranslating] = useState(false); // it goes on while the handles change the passage
   const passage = chosen ?? selected?.range ?? null;
   const bar = useRef<HTMLDivElement>(null);
 
@@ -164,6 +167,7 @@ export function Selection({ box, gesture, geometry, color, selected, onBegin, on
       g.on = true;
       el.setPointerCapture(g.id); // the page under the finger may leave while the others scroll
       setMoving(true);
+      if (!g.fixed) setTranslating(false);
       now.current.onBegin();
       frame = requestAnimationFrame(scroll);
     };
@@ -299,13 +303,20 @@ export function Selection({ box, gesture, geometry, color, selected, onBegin, on
   useEffect(() => {
     const [el, b] = [box.current!, bar.current];
     if (!b || !head || !tail) return;
-    const [low, high] = [el.scrollTop + 8, el.scrollTop + el.clientHeight - b.offsetHeight - 8];
-    const [under, over] = [tail.top + tail.height + HANDLE + 4, head.top - b.offsetHeight - 8];
-    // With no room for either, at the top: the end of a passage is what is most often adjusted.
-    b.style.top = `${Math.min(high, Math.max(low, under <= high ? under : over))}px`;
-    b.style.left = `${Math.max(el.scrollLeft + 8, Math.min(el.scrollLeft + el.clientWidth - b.offsetWidth - 8, (head.left + tail.left + tail.width) / 2 - b.offsetWidth / 2))}px`;
-    b.style.visibility = 'visible';
-  }, [chosen, moving, geometry.tops, geometry.view]);
+    const place = () => {
+      const [low, high] = [el.scrollTop + 8, el.scrollTop + el.clientHeight - b.offsetHeight - 8];
+      const [under, over] = [tail.top + tail.height + HANDLE + 4, head.top - b.offsetHeight - 8];
+      // With no room for either, at the top: the end of a passage is what is most often adjusted.
+      b.style.top = `${Math.min(high, Math.max(low, under <= high ? under : over))}px`;
+      b.style.left = `${Math.max(el.scrollLeft + 8, Math.min(el.scrollLeft + el.clientWidth - b.offsetWidth - 8, (head.left + tail.left + tail.width) / 2 - b.offsetWidth / 2))}px`;
+      b.style.visibility = 'visible';
+    };
+    place();
+    if (!translating) return;
+    const grown = new ResizeObserver(place); // the translation comes after its box
+    grown.observe(b);
+    return () => grown.disconnect();
+  }, [chosen, moving, translating, geometry.tops, geometry.view]);
 
   if (!head || !tail) return null;
   const mark = (kind: Kind, with_: string) => { onMark(chosen!, kind, with_); setChosen(null); };
@@ -316,7 +327,13 @@ export function Selection({ box, gesture, geometry, color, selected, onBegin, on
         : selected!.mark && <div key={i} data-selected className="absolute pointer-events-none outline-2 outline-(--choice) rounded-[1px]" style={style} />))}
       <Handle edge="start" x={head.left - HANDLE} y={head.top + head.height} />
       <Handle edge="end" x={tail.left + tail.width} y={tail.top + tail.height} />
-      {chosen && !moving && (
+      {chosen && !moving && translating && (
+        <div ref={bar} key="translation" data-bar role="region" aria-label="Tradução" className="card absolute z-10 p-1.5 flex flex-col gap-2 shadow-xl invisible"
+          style={{ width: Math.min(440, geometry.view.width - 16), maxHeight: Math.min(geometry.view.height - 16, Math.max(220, geometry.view.height * 0.55)) }}>
+          {translation(chosen, () => setTranslating(false))}
+        </div>
+      )}
+      {chosen && !moving && !translating && (
         <div ref={bar} data-bar role="toolbar" aria-label="Trecho escolhido" className="card absolute z-10 p-1.5 flex flex-wrap items-center gap-y-1 shadow-xl invisible" style={{ width: 'max-content', maxWidth: geometry.view.width - 16 }}>
           {COLORS.map(([c, name]) => (
             <button key={c} className="w-10 h-11 flex items-center justify-center" aria-label={`Destacar em ${name}`} onClick={() => mark('highlight', c)}>
@@ -325,6 +342,7 @@ export function Selection({ box, gesture, geometry, color, selected, onBegin, on
           ))}
           <button className="btn !text-sm h-11 ml-1.5" onClick={() => mark('underline', color)}><span className="border-b-[3px] pb-0.5" style={{ borderColor: color }}>Sublinhar</span></button>
           <button className="btn !text-sm h-11 ml-1.5" onClick={() => { onCopy(chosen); setChosen(null); }}>Copiar</button>
+          <button className="btn !text-sm h-11 ml-1.5" onClick={() => setTranslating(true)}>Traduzir</button>
           <button className="btn !text-sm h-11 ml-1.5" onClick={() => setChosen(null)}>Cancelar</button>
         </div>
       )}

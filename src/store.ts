@@ -5,6 +5,7 @@ import type { Koofr } from './koofr';
 import { Change, Saved, There, chosen, merge, nextChange, plan, same, settled } from './states';
 import type { Request } from './requests';
 import type { Order } from './shelf';
+import type { Language } from './translate';
 import type { Theme } from './View';
 import { newKey, ofZotero } from './marks';
 
@@ -296,7 +297,7 @@ export async function leaving(): Promise<Request[]> {
 export const forgetAnswered = (book: string, ids: string[] = []) => changeRequests(book, (old) => old.filter((r) => !ids.includes(r.id)));
 
 /** `reading` is the book that is open, `copied` when the last safety copy was made, `recent` the keys of the last codes used, `told` the last list of books that went to Koofr, `asked` the last requests, `device` which one of the user's devices this is, `theme` the paper that books are read on, `order` that of the books in the library, `edits` what was done to the codes and Zotero does not have, and `hideEmpty` whether the tree of the codes shows only those the book has. */
-interface Settings { reading: string; copied: string; account: Account; codebook: Codebook; edits: Edit[]; hideEmpty: boolean; recent: string[]; koofr: Koofr; told: string; asked: string; device: Device; theme: Theme; order: Order }
+interface Settings { reading: string; copied: string; account: Account; codebook: Codebook; edits: Edit[]; hideEmpty: boolean; recent: string[]; koofr: Koofr; told: string; asked: string; device: Device; theme: Theme; order: Order; translateInto: Language }
 export const setting = <K extends keyof Settings>(name: K) => read<Settings[K] | undefined>('settings', (s) => s.get(name));
 export const setSetting = <K extends keyof Settings>(name: K, value: Settings[K] | undefined) => write('settings', (s) => { if (value === undefined) s.delete(name); else s.put(value, name); });
 

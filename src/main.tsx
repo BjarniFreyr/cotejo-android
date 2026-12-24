@@ -21,6 +21,7 @@ import { EMPTY, Over, Pages, Target } from './Pages';
 import { usePhone } from './phone';
 import { Selected, Selection } from './Selection';
 import { Toast } from './Toast';
+import { Translation } from './Translation';
 import { LARGEST, SMALLEST, Theme, View } from './View';
 import { watchVersions } from './pwa';
 import { ALL_MARKS, NO_CODE, finder } from './search';
@@ -412,7 +413,9 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   };
   const over: Over = (box, gesture, geometry) => book && (
     <Selection box={box} gesture={gesture} geometry={geometry} color={color} selected={selected} onBegin={() => setTold(null)} onAdjust={adjust} onMark={mark}
-      onCopy={(range) => copy(textOf(pages, range)).then((done) => setNotice(done ? 'Trecho copiado' : 'Não consegui copiar o trecho'))} />
+      onCopy={(range) => copy(textOf(pages, range)).then((done) => setNotice(done ? 'Trecho copiado' : 'Não consegui copiar o trecho'))}
+      translation={(range, onClose) => <Translation key={range.flat().join()} pages={pages} range={range} epub={epub} onClose={onClose}
+        onCopy={(text) => copy(text).then((done) => setNotice(done ? 'Tradução copiada' : 'Não consegui copiar a tradução'))} />} />
   );
   /** What the panel had before a tap, for when another one follows it at once. */
   const had = useRef({ side, tab });
