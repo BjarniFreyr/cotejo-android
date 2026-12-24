@@ -99,6 +99,8 @@ SOFTWARE.
 
 ======== pdfjs-dist/LICENSE
 
+(Changed in this program: in the worker, large images of one bit are not made smaller. See `wholeScans` in vite.config.ts.)
+
 
                                  Apache License
                            Version 2.0, January 2004

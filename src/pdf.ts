@@ -33,17 +33,19 @@ class Parts extends pdfjs.PDFDataRangeTransport {
   }
 }
 
+const MAX_PIXELS = 8_000_000; // of one page: a tablet has little memory for pictures
+/** An image with more than this is read at half its size, or less: a scan may have four times what is drawn. What is left has never much less than `MAX_PIXELS`. */
+const LARGE = 3.5 * MAX_PIXELS;
+
 export async function openPdf(file: Blob, failed: (e: unknown) => void) {
   pdfjs.GlobalWorkerOptions.workerPort ??= new PdfWorker();
   const parts = new Parts(file, failed);
   const doc = await pdfjs.getDocument({
     range: parts, rangeChunkSize: 1 << 18, disableAutoFetch: true, disableStream: true, useWorkerFetch: false, BinaryDataFactory: Inside,
-    cMapUrl: 'inside/', standardFontDataUrl: 'inside/', wasmUrl: 'inside/',
+    canvasMaxAreaInBytes: LARGE * 4, cMapUrl: 'inside/', standardFontDataUrl: 'inside/', wasmUrl: 'inside/',
   }).promise;
   return { doc, bytesRead: () => parts.read };
 }
-
-const MAX_PIXELS = 8_000_000; // of one page: a tablet has little memory for pictures
 
 /** Frees the images of a page, which are kept while it is near the screen so that a zoom does not decode them again. */
 export const letGo = async (doc: PDFDocumentProxy, num: number) => { try { (await doc.getPage(num)).cleanup(); } catch { /* the book was closed */ } };

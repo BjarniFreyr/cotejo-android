@@ -1,4 +1,5 @@
 // An invented book, as the real ones cannot be used in tests: its PDF and the package Stacks would make of it.
+import { deflateSync } from 'node:zlib';
 import { gzipSync } from 'bun';
 
 export const PAGE = { width: 420, height: 600 };
@@ -32,11 +33,34 @@ export function pdf(pages: number, extra = 0): Uint8Array {
     objects.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${PAGE.width} ${PAGE.height}]/Resources<</Font<</F 3 0 R>>>>/Contents ${5 + 2 * (num - 1)} 0 R>>`, `<</Length ${text.length}>>stream\n${text}\nendstream`);
   }
   if (extra) objects.push(`<</Length ${extra}>>stream\n${'x'.repeat(extra)}\nendstream`);
+  return fileOf(objects);
+}
+
+/** A PDF with these objects, the first of them its catalog. */
+function fileOf(objects: string[]): Uint8Array {
   let file = '%PDF-1.4\n';
   const at = objects.map((o, i) => { const start = file.length; file += `${i + 1} 0 obj\n${o}\nendobj\n`; return start; });
   const xref = file.length;
   file += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${at.map((a) => `${String(a).padStart(10, '0')} 00000 n \n`).join('')}trailer<</Size ${objects.length + 1}/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
   return new TextEncoder().encode(file);
+}
+
+/**
+ * A page that is one image, as those of a scan: white, with `lines` black upright lines, each as wide as the white between them. With 1 bit it is
+ * as most scans in black and white; with 8, as those in grey. The image says nothing else, and packs to almost nothing.
+ */
+export function scan(width: number, height: number, lines: number, bits: 1 | 8): Uint8Array {
+  const dark = (x: number) => Math.floor((x * lines * 2) / width) % 2 === 1;
+  const row = new Uint8Array(Math.ceil((width * bits) / 8)).fill(255);
+  for (let x = 0; x < width; x++) if (dark(x)) { if (bits === 8) row[x] = 0; else row[x >> 3] &= ~(128 >> (x & 7)); }
+  const all = new Uint8Array(row.length * height);
+  for (let y = 0; y < height; y++) all.set(row, y * row.length);
+  const image = Buffer.from(deflateSync(all)).toString('hex') + '>';
+  const [w, h] = [PAGE.width, (PAGE.width * height) / width];
+  const draw = `${w} 0 0 ${h} 0 0 cm /I Do`;
+  return fileOf(['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Count 1/Kids[3 0 R]>>', `<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${w} ${h}]/Resources<</XObject<</I 4 0 R>>>>/Contents 5 0 R>>`,
+    `<</Type/XObject/Subtype/Image/Width ${width}/Height ${height}/ColorSpace/DeviceGray/BitsPerComponent ${bits}/Filter[/ASCIIHexDecode/FlateDecode]/Length ${image.length}>>stream\n${image}\nendstream`,
+    `<</Length ${draw.length}>>stream\n${draw}\nendstream`]);
 }
 
 /** Where some words of a line are, as Zotero writes it. */

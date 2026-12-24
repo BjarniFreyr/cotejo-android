@@ -30,9 +30,29 @@ const oneFile: Plugin = {
   },
 }
 
+/**
+ * `openPdf` asks pdf.js to make the large images smaller. For images of one bit, as most scans in black and white, it does so by a way that leaves
+ * the letters pale and saves no time: they stay whole, unless they are larger than a tablet can hold.
+ */
+const wholeScans: Plugin = {
+  name: 'whole-scans',
+  transform(code, id) {
+    if (!/pdf\.worker\.mjs/.test(id)) return
+    const large = (width: string, height: string) => `(${width} * ${height} > 1e8 || Math.max(${width}, ${height}) > 32767)`
+    for (const [was, now] of [
+      ['isOffscreenCanvasSupported && ImageResizer.needsToBeResized(drawWidth, drawHeight);', `isOffscreenCanvasSupported && (bpc > 1 || ${large('drawWidth', 'drawHeight')}) && ImageResizer.needsToBeResized(drawWidth, drawHeight);`],
+      ['if (ImageResizer.needsToBeResized(width, height)) {', `if (${large('width', 'height')} && ImageResizer.needsToBeResized(width, height)) {`], // in `createMask`, whose images are all of one bit
+    ]) {
+      if (code.split(was).length !== 2) throw new Error(`pdf.js changed: see what became of “${was}”`)
+      code = code.replace(was, () => now)
+    }
+    return { code, map: null }
+  },
+}
+
 export default defineConfig({
   base: './',
   plugins: [react(), tailwindcss(), oneFile],
   build: { assetsInlineLimit: () => true, cssCodeSplit: false, modulePreload: false, chunkSizeWarningLimit: 10000, target: 'es2022' },
-  worker: { format: 'iife' },
+  worker: { format: 'iife', plugins: () => [wholeScans] },
 })

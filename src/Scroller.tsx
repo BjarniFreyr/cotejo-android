@@ -33,8 +33,8 @@ export function Scroller({ view, onView, width, tops, total, zoom, target, topOf
   onBeside?: () => void;
   /** The sheets were rendered, and are not seen yet: their sizes may still change. */
   onShown?: () => void;
-  /** Each has its number, from 1, in `data-page`. */
-  sheet: (sheet: number, onScreen: boolean) => ReactNode;
+  /** Each has its number, from 1, in `data-page`. `after` is how many sheets it is after the one being read, or before it if negative. */
+  sheet: (sheet: number, onScreen: boolean, after: number) => ReactNode;
   /** What goes over the sheets and scrolls with them. */
   over: (box: RefObject<HTMLDivElement | null>, gesture: RefObject<Gesture | null>, left: number, sheetAt: (y: number) => number) => ReactNode;
 }) {
@@ -144,7 +144,7 @@ export function Scroller({ view, onView, width, tops, total, zoom, target, topOf
     <div ref={box} data-scroll className="flex-1 min-h-0 min-w-0 overflow-auto relative touch-pan-x touch-pan-y overscroll-contain select-none [overflow-anchor:none]" onClick={tap}
       onScroll={(e) => { setTop(e.currentTarget.scrollTop); if (!pinch.current) { hold(view.width / 2, view.height / 3); onPlace({ page: held.current.page, part: held.current.part }); } }}>
       <div ref={inner} className="relative" style={{ height: total, width: whole }}>
-        {view.width > 0 && tops.slice(first, last + 1).map((_, i) => sheet(first + i, first + i >= seen[0] && first + i <= seen[1]))}
+        {view.width > 0 && tops.slice(first, last + 1).map((_, i) => sheet(first + i, first + i >= seen[0] && first + i <= seen[1], first + i - current))}
         {view.width > 0 && over(box, gesture, Math.max(8, (whole - width) / 2), sheetAt)}
       </div>
     </div>
