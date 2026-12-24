@@ -8,6 +8,7 @@ What the list calls `pdf` is the file of the book, which may be an EPUB: then th
 Cotejo runs this too, with `--program` first: see `program`.
 """
 
+import gzip
 import hashlib
 import http.client
 import json
@@ -26,6 +27,7 @@ import koofr
 INDEX, TABLET, REQUESTS = "livros.json", "tablet", "pedidos"
 FORMAT = 1  # raise it, and what `koofr.ts` accepts, when the reader could no longer understand the list
 EDGE = 1 << 20
+COUNTED = "2:"  # begins what `_content` gives: raise it when it changes how it counts
 
 
 def id_of(file: Path) -> str:
@@ -40,8 +42,21 @@ def id_of(file: Path) -> str:
 
 
 def _content(data: Dict[str, Any]) -> str:
-    """What a package has, whenever it was made. A work more in Zotero is no reason to send all the books again."""
-    return hashlib.sha256(json.dumps({**data, "made": "", "library": bool(data["library"])}, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    """
+    What a package has for who reads it, whenever it was made. A work more in Zotero is no reason to send all the books again, nor is a new reading
+    that found the same: it changes the numbers that the database gives to notes and citations, and with them the order of the citations of a page.
+    """
+    def said(what: Any) -> str:
+        return json.dumps(what, ensure_ascii=False, sort_keys=True)
+
+    note = {n["id"]: at for at, n in enumerate(data["notes"])}
+    same = {
+        **data, "made": "", "reading": 0, "library": bool(data.get("library")),
+        "pages": [{**p, "highlights": [{**h, "id": 0} for h in p["highlights"]]} for p in data["pages"]],
+        "notes": [{**n, "id": 0} for n in data["notes"]],
+        "citations": sorted(said({**c, "id": 0, "document_id": 0, "note_id": note.get(c["note_id"])}) for c in data["citations"]),
+    }
+    return COUNTED + hashlib.sha256(said(same).encode()).hexdigest()
 
 
 def _devices(said: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
@@ -99,11 +114,20 @@ class Shelf:
             raise koofr.Problem(f"“{name}” não chegou inteiro ao Koofr. Tente de novo.")
         return {"name": name, "size": size}
 
+    def _same(self, old: Dict[str, Any], content: str) -> bool:
+        """Whether a book of the list has this content. One that was counted in another way is counted again, by its package, and the list keeps it."""
+        if not old["content"].startswith(COUNTED):
+            package = self.koofr.part(old["package"]["name"], 0, old["package"]["size"])[0]
+            old["content"] = _content(json.loads(gzip.decompress(package)))
+            if old["content"] == content:  # if not, the list is written when the new one arrives
+                self._save()
+        return old["content"] == content
+
     def send(self, data: Dict[str, Any], file: Path, say: Callable[[str], None] = print) -> bool:
         """Leaves a book there, only with what is not there yet. False is that nothing had changed."""
         title, book, content = data["work"]["title"], id_of(file), _content(data)
         old = next((b for b in self.books if b["id"] == book), None)
-        if old and old["content"] == content:
+        if old and self._same(old, content):
             say(f"“{title}”: já está no Koofr, sem mudanças.")
             return False
         kind = bundle.kind_of(data)

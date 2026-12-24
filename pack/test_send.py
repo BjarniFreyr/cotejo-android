@@ -19,6 +19,7 @@ import send
 from test_bundle import become_epub, in_zotero
 from test_koofr import Fake
 from tests import test_tablet_requests as asking  # the module, or its tests would run here too
+from tests.test_citations import footnoted
 from tests.test_reader import ReaderCase
 
 
@@ -77,6 +78,45 @@ class TestSend(KoofrCase):
         self.assertIn(f"{self.id:>4}  Outro: título (no Koofr)", self.said)
         self.run_("tirar", self.id)
         self.assertEqual((list(Fake.files), self.index()), ([send.INDEX], []))
+
+    def test_a_new_reading_that_found_the_same_is_no_change(self):
+        self.read_again(files.footnoted_pdf(footnoted()))
+        with db.db_session() as conn:  # one that the user reviewed keeps its number, and so comes before the others of its page
+            last = conn.execute("SELECT MAX(id) FROM citation_events WHERE citing_work_id = ? AND note_id IS NOT NULL", (self.id,)).fetchone()[0]
+            conn.execute("UPDATE citation_events SET review = 'confirmed' WHERE id = ?", (last,))
+        self.run_(self.id)
+        before = dict(Fake.files)
+        with db.db_session() as conn:
+            first = send.bundle.bundle(conn, self.id)
+        self.read_again()
+        with db.db_session() as conn:
+            now = send.bundle.bundle(conn, self.id)
+        self.assertNotEqual([c["id"] for c in first["citations"]], [c["id"] for c in now["citations"]])
+        self.assertNotEqual([n["id"] for n in first["notes"]], [n["id"] for n in now["notes"]])
+        self.run_("atualizar")
+        self.assertIn("sem mudanças", self.said[0])
+        self.assertEqual(Fake.files, before)
+        # What the user reads there did change.
+        for change in ("UPDATE citation_events SET cited_title = 'Outro' WHERE id = ?", "UPDATE citation_events SET note_id = (SELECT MIN(id) FROM notes) WHERE id = ?"):
+            with db.db_session() as conn:
+                conn.execute(change, (last,))
+            self.run_("atualizar")
+            self.assertFalse(any("sem mudanças" in s for s in self.said), self.said)
+
+    def test_a_book_counted_in_the_old_way_is_compared_by_its_package(self):
+        self.run_(self.id)
+        said = json.loads(Fake.files[send.INDEX])
+        [book] = said["books"]
+        old = json.dumps({**said, "books": [{**book, "content": "0" * 64}]}).encode()
+        Fake.files[send.INDEX] = old
+        self.run_("atualizar")
+        self.assertIn("sem mudanças", self.said[0])
+        self.assertEqual(self.index(), [book])
+        Fake.files[send.INDEX] = old
+        with db.db_session() as conn:
+            conn.execute("UPDATE works SET title = 'Outro' WHERE id = ?", (self.id,))
+        self.run_("atualizar")
+        self.assertEqual([b["title"] for b in self.index()], ["Outro"])
 
     def test_an_epub_goes_as_what_it_is(self):
         become_epub(self)
