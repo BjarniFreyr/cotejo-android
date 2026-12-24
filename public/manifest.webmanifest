@@ -1,7 +1,7 @@
 {
   "id": "./",
   "name": "Leitor do Cotejo",
-  "short_name": "Leitor",
+  "short_name": "Cotejo",
   "description": "Lê e destaca livros com as citações encontradas pelo Cotejo, sem internet.",
   "lang": "pt-BR",
   "start_url": "./",
