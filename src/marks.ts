@@ -1,5 +1,6 @@
 import { addressOf, pageOfAddress, placeOfAddress, placeOfText } from './address';
 import type { Mark, Page } from './book';
+import { Move, movedTags } from './edits';
 import type { Change, Saved, There } from './states';
 import { equalIn } from './states';
 import { Range, markerOf, onPage } from './text';
@@ -275,6 +276,12 @@ export function withZotero(pages: Page[], there: There[], newer: boolean): Page[
   if (!newer) for (const page of pages) for (const m of page.highlights) if (!m.embedded && !states.has(m.key)) states.set(m.key, null);
   return over(pages, states);
 }
+
+/** The highlights with the codes that they will have when Zotero has what was done to the codes. */
+export const withMoves = (pages: Page[], moves: Move[]): Page[] => (!moves.length ? pages : pages.map((page) => {
+  const highlights = page.highlights.map((m) => { const tags = m.embedded ? m.tags : movedTags(m.tags, moves); return tags === m.tags ? m : { ...m, tags }; });
+  return highlights.some((m, i) => m !== page.highlights[i]) ? { ...page, highlights } : page;
+}));
 
 /** The highlights with what was done here over them. */
 export function withChanges(pages: Page[], changes: Map<string, Change>): Page[] {

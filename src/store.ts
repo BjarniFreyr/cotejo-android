@@ -1,7 +1,8 @@
 // What the tablet keeps. The names are of this program alone: other apps at the same address share the storage of the browser.
 import type { Codebook } from './codes';
+import { Edit, Move, NewEdit, hasUnder, movedChange, movedState, movesOf } from './edits';
 import type { Koofr } from './koofr';
-import { Change, Saved, There, chosen, nextChange, plan, settled } from './states';
+import { Change, Saved, There, chosen, merge, nextChange, plan, same, settled } from './states';
 import type { Request } from './requests';
 import type { Order } from './shelf';
 import type { Theme } from './View';
@@ -95,21 +96,27 @@ export async function kept(book: string): Promise<{ changes: Change[]; there: Th
 
 /**
  * Reads and writes the changes and what Zotero has with nobody else in between: the user may change a highlight while it is being sent.
- * `work` waits for nothing but the database, or the transaction would end before it.
+ * `work` waits for nothing but the database, or the transaction would end before it. The changes have their codes as they are after what was
+ * done to the codes; what Zotero has goes through `moves` to be compared with them, until Zotero has that too.
  */
-async function together(work: (changes: IDBObjectStore, zotero: IDBObjectStore) => Promise<void>) {
-  const change = (await database()).transaction(['changes', 'zotero'], 'readwrite', { durability: 'strict' });
+async function together<T>(work: (changes: IDBObjectStore, zotero: IDBObjectStore, moves: Move[], settings: IDBObjectStore) => Promise<T>): Promise<T> {
+  const change = (await database()).transaction(['changes', 'zotero', 'settings'], 'readwrite', { durability: 'strict' });
   const end = ended(change);
-  try { await work(change.objectStore('changes'), change.objectStore('zotero')); } catch (e) { end.catch(() => {}); try { change.abort(); } catch { /* it had already failed */ } throw e; }
+  let done: T;
+  try {
+    const settings = change.objectStore('settings');
+    done = await work(change.objectStore('changes'), change.objectStore('zotero'), movesOf((await codesIn(settings)).edits), settings);
+  } catch (e) { end.catch(() => {}); try { change.abort(); } catch { /* it had already failed */ } throw e; }
   await end;
+  return done;
 }
 const put = (changes: IDBObjectStore, book: string, key: string, change: Change | undefined) => { if (change) changes.put(change); else changes.delete([book, key]); };
 
 /** Leaves a highlight as the user wants it. `was` is how the page had it before anything was done here: what Zotero is known to have wins over it. */
-export const keepMark = (about: { book: string; key: string; was: Saved | null; trashed: boolean }, now: Saved | null) => together(async (changes, zotero) => {
+export const keepMark = (about: { book: string; key: string; was: Saved | null; trashed: boolean }, now: Saved | null) => together(async (changes, zotero, moves) => {
   const id = [about.book, about.key];
   const [old, there] = [await got<Change | undefined>(changes.get(id)), await got<There | undefined>(zotero.get(id))];
-  put(changes, about.book, about.key, nextChange(old, there ? { ...about, was: there.trashed ? null : there.state, trashed: there.trashed } : about, now));
+  put(changes, about.book, about.key, nextChange(old, there ? { ...about, was: there.trashed ? null : movedState(there.state, moves), trashed: there.trashed } : about, now));
 });
 
 /** Changes that now have what Zotero needs, by the key they had. */
@@ -126,6 +133,8 @@ export const complete = (book: string, done: Map<string, Change>) => together(as
   }
 });
 
+const movedThere = (there: There | undefined, moves: Move[]) => there && { ...there, state: movedState(there.state, moves) };
+
 /** Whether a change has all that Zotero needs. One made with a package of `FORMAT` 1 waits for a new one. */
 export const canGo = (c: Change) => ofZotero(c.key) && (!c.now || !!c.now.position);
 export const isWaiting = (c: Change) => canGo(c) && c.theirs === undefined && !c.problem;
@@ -136,29 +145,29 @@ export const isStuck = (c: Change) => canGo(c) && !isWaiting(c);
 export const keepThere = (book: string, there: There[]) => write('zotero', (s) => { s.delete(ofBook(book)); there.forEach((t) => s.put(t)); });
 
 /** Looks at the changes of a book over what Zotero has: some it already has, some go over what somebody did there, and some the user must choose. */
-export const compare = (book: string) => together(async (changes, zotero) => {
+export const compare = (book: string) => together(async (changes, zotero, moves) => {
   for (const c of await got<Change[]>(changes.getAll(ofBook(book)))) {
     if (!canGo(c)) continue;
     const { theirs: _, ...rest } = c;
-    const p = plan(c, await got<There | undefined>(zotero.get([book, c.key])));
+    const p = plan(c, movedThere(await got<There | undefined>(zotero.get([book, c.key])), moves));
     if (p.what === 'done') changes.delete([book, c.key]);
     else changes.put(p.what === 'clash' ? { ...c, theirs: p.theirs } : { ...rest, was: p.was, now: p.now });
   }
 });
 
 /** About to be sent: if the answer is lost, it is known that what Zotero has came from here. */
-export const trying = (sent: Change[]) => together(async (changes) => {
+export const trying = (sent: Change[]) => together(async (changes, _, moves) => {
   for (const c of sent) {
     const latest = await got<Change | undefined>(changes.get([c.book, c.key]));
-    if (latest && c.now) changes.put({ ...latest, tried: c.now });
+    if (latest && c.now) changes.put({ ...latest, tried: movedState(c.now, moves) });
   }
 });
 
 /** Zotero has this now. */
-export const settle = (sent: Change, there: There) => together(async (changes, zotero) => {
+export const settle = (sent: Change, there: There) => together(async (changes, zotero, moves) => {
   zotero.put(there);
   const latest = await got<Change | undefined>(changes.get([sent.book, sent.key]));
-  if (latest) put(changes, sent.book, sent.key, settled(latest, sent.now, there));
+  if (latest) put(changes, sent.book, sent.key, settled(latest, movedState(sent.now, moves), movedThere(there, moves)!));
 });
 
 /** Zotero refused this, unless it changed while it was being sent. */
@@ -168,14 +177,94 @@ export const refuse = (sent: Change, problem: string) => together(async (changes
 });
 
 /** What the user decided about a change that could not go: one side or, of what was refused, to try again or to leave it as it is in Zotero. */
-export const decide = ({ book, key }: Change, what: 'mine' | 'theirs' | 'again' | 'drop') => together(async (changes, zotero) => {
+export const decide = ({ book, key }: Change, what: 'mine' | 'theirs' | 'again' | 'drop') => together(async (changes, zotero, moves) => {
   const c = await got<Change | undefined>(changes.get([book, key]));
   if (!c) return;
   if (what === 'drop') return void changes.delete([book, key]);
   if (what === 'again') { const { problem: _, ...rest } = c; return void changes.put(rest); }
-  const next = chosen(c, what, await got<There | undefined>(zotero.get([book, key])), newKey);
+  const next = chosen(c, what, movedThere(await got<There | undefined>(zotero.get([book, key])), moves), newKey);
   changes.delete([book, key]);
   if (next) changes.put(next);
+});
+
+// --------------------------------------------------------------------------- the codes themselves
+
+/** Whose codes these are, what was last read of them, and what was done to them here and Zotero does not have. */
+export interface KeptCodes { library: string; account: Account | undefined; book: Codebook | undefined; edits: Edit[] }
+async function codesIn(settings: IDBObjectStore): Promise<KeptCodes> {
+  const [account, last, edits = []] = await Promise.all([got<Account | undefined>(settings.get('account')), got<Codebook | undefined>(settings.get('codebook')), got<Edit[] | undefined>(settings.get('edits'))]);
+  // Without an account, they are still of the last one there was.
+  const library = account ? `users/${account.user}` : last?.library ?? '';
+  return { library, account, book: last?.library === library ? last : undefined, edits: edits.filter((e) => !e.library || e.library === library) };
+}
+export const keptCodes = async () => codesIn((await database()).transaction('settings').objectStore('settings'));
+const allEdits = async (settings: IDBObjectStore) => (await got<Edit[] | undefined>(settings.get('edits'))) ?? [];
+
+/** Keeps what was done to the codes. A move also goes through the changes to highlights that wait, so that these say nothing of the old names. */
+export const addEdits = (these: NewEdit[]) => together(async (changes, _, __, settings) => {
+  const { library, book } = await codesIn(settings);
+  const all = await allEdits(settings);
+  const made: Edit[] = [];
+  for (const e of these) {
+    // Later than what it is done over, also when the clock of another computer is ahead.
+    const at = Math.max(Date.now(), (all.at(-1)?.at ?? 0) + 1, ...[...(book?.meta.values() ?? [])].map((m) => m.updatedAt + 1));
+    const edit: Edit = { ...e, id: newKey(), library, at };
+    if (edit.what === 'move') {
+      edit.before = [];
+      for (const c of await got<Change[]>(changes.getAll())) {
+        const next = movedChange(c, [edit]);
+        if (next === c) continue;
+        edit.before.push(c);
+        put(changes, c.book, c.key, next.theirs === undefined && same(next.was, next.now) ? undefined : next);
+      }
+    }
+    all.push(edit);
+    made.push(edit);
+  }
+  settings.put(all, 'edits');
+  return made;
+});
+
+/** Takes these back, if Zotero has nothing of them yet: all, or none. What was done since to the highlights stays. */
+export const takeBack = (ids: string[]) => together(async (changes, _, __, settings) => {
+  const all = await allEdits(settings);
+  const these = all.filter((e) => ids.includes(e.id));
+  if (these.length !== ids.length || these.some((e) => e.what === 'move' && e.stage)) return false;
+  for (const e of these.reverse()) if (e.what === 'move') for (const old of e.before ?? []) {
+    const latest = await got<Change | undefined>(changes.get([old.book, old.key]));
+    const then = movedChange(old, [e]);
+    const back = (was: Saved | null, moved: Saved | null, now: Saved | null) => (was && moved && now ? merge(moved, was, now)[0] : now);
+    changes.put(!latest || latest.at === old.at ? old : { ...latest, was: back(old.was, then.was, latest.was), now: back(old.now, then.now, latest.now) });
+  }
+  settings.put(all.filter((e) => !ids.includes(e.id)), 'edits');
+  return true;
+});
+
+/** How far a move is in Zotero. False is that it was taken back meanwhile. When it is done, what was read of Zotero is as Zotero is now, also in the books that are not asked at this time. */
+export const moveIs = (id: string, stage: 'started' | 'done') => together(async (_, zotero, __, settings) => {
+  const all = await allEdits(settings);
+  const move = all.find((e) => e.id === id);
+  if (move?.what !== 'move') return false;
+  const { before: ___, ...rest } = move; // it cannot be taken back any more
+  settings.put(all.map((e) => (e === move ? { ...rest, stage } : e)), 'edits');
+  if (stage === 'done') for (const t of await got<There[]>(zotero.getAll())) {
+    const state = movedState(t.state, [move]);
+    if (state !== t.state) zotero.put({ ...t, state, tags: state.tags.map((tag) => t.tags.find((o) => o.tag === tag) ?? { tag }) });
+  }
+  return true;
+});
+
+/** The codes as Zotero has them now, with these edits in them. */
+export const keepCodebook = (book: Codebook, done: string[]) => together(async (_, __, ___, settings) => {
+  settings.put(book, 'codebook');
+  settings.put((await allEdits(settings)).filter((e) => !done.includes(e.id)), 'edits');
+});
+
+/** How many highlights of the books of this device have a code, or one under it. */
+export const marksWith = (key: string) => together(async (changes, zotero, moves) => {
+  const now = new Map((await got<There[]>(zotero.getAll())).filter((t) => !t.trashed).map((t) => [`${t.book}/${t.key}`, movedState(t.state, moves)]));
+  for (const c of await got<Change[]>(changes.getAll())) if (c.now) now.set(`${c.book}/${c.key}`, c.now); else now.delete(`${c.book}/${c.key}`);
+  return new Set([...now].filter(([, s]) => hasUnder(s.tags, key)).map(([id]) => id));
 });
 
 // --------------------------------------------------------------------------- requests to correct citations
@@ -206,8 +295,8 @@ export async function leaving(): Promise<Request[]> {
 /** What Cotejo has dealt with is in the package, as it was left there, and is not asked any more. */
 export const forgetAnswered = (book: string, ids: string[] = []) => changeRequests(book, (old) => old.filter((r) => !ids.includes(r.id)));
 
-/** `reading` is the book that is open, `copied` when the last safety copy was made, `recent` the keys of the last codes used, `told` the last list of books that went to Koofr, `asked` the last requests, `device` which one of the user's devices this is, `theme` the paper that books are read on, and `order` that of the books in the library. */
-interface Settings { reading: string; copied: string; account: Account; codebook: Codebook; recent: string[]; koofr: Koofr; told: string; asked: string; device: Device; theme: Theme; order: Order }
+/** `reading` is the book that is open, `copied` when the last safety copy was made, `recent` the keys of the last codes used, `told` the last list of books that went to Koofr, `asked` the last requests, `device` which one of the user's devices this is, `theme` the paper that books are read on, `order` that of the books in the library, `edits` what was done to the codes and Zotero does not have, and `hideEmpty` whether the tree of the codes shows only those the book has. */
+interface Settings { reading: string; copied: string; account: Account; codebook: Codebook; edits: Edit[]; hideEmpty: boolean; recent: string[]; koofr: Koofr; told: string; asked: string; device: Device; theme: Theme; order: Order }
 export const setting = <K extends keyof Settings>(name: K) => read<Settings[K] | undefined>('settings', (s) => s.get(name));
 export const setSetting = <K extends keyof Settings>(name: K, value: Settings[K] | undefined) => write('settings', (s) => { if (value === undefined) s.delete(name); else s.put(value, name); });
 
@@ -277,13 +366,13 @@ export async function idOf(pdf: File): Promise<string> {
 
 // --------------------------------------------------------------------------- safety copy
 
-interface Copy { program: typeof NAME; format: 1; at: string; books: Pick<Shelved, 'id' | 'title' | 'authors' | 'year' | 'pdfSize'>[]; changes: Change[]; requests?: Request[] }
+interface Copy { program: typeof NAME; format: 1; at: string; books: Pick<Shelved, 'id' | 'title' | 'authors' | 'year' | 'pdfSize'>[]; changes: Change[]; requests?: Request[]; edits?: Edit[] }
 
 /** Cotejo reads the requests of this same file, for who does not use Koofr. */
 export async function safetyCopy(): Promise<File> {
   const at = new Date().toISOString();
   const books = (await allBooks()).map(({ id, title, authors, year, pdfSize }) => ({ id, title, authors, year, pdfSize }));
-  const copy: Copy = { program: NAME, format: 1, at, books, changes: await allChanges(), requests: await leaving() };
+  const copy: Copy = { program: NAME, format: 1, at, books, changes: await allChanges(), requests: await leaving(), edits: await setting('edits') };
   return new File([JSON.stringify(copy)], `cópia do leitor ${at.slice(0, 16).replace('T', ' ').replace(':', 'h')}.json`, { type: 'application/json' });
 }
 
@@ -301,5 +390,8 @@ export async function restore(file: File): Promise<number> {
   const asked = new Set((await allRequests()).map((r) => r.book));
   const requests = (copy.requests ?? []).filter((r) => !asked.has(r.book));
   await write('requests', (s) => requests.forEach((r) => s.put(r)));
-  return newer.length + requests.filter((r) => !r.withdrawn).length;
+  // The same with the codes. What Zotero already had when the copy was made is not in it.
+  const edits = (await setting('edits'))?.length ? [] : copy.edits ?? [];
+  if (edits.length) await setSetting('edits', edits);
+  return newer.length + requests.filter((r) => !r.withdrawn).length + edits.length;
 }

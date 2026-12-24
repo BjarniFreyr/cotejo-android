@@ -5,7 +5,7 @@ import { Asked } from './Correct';
 import { COLORS } from './marks';
 import { Dot, Path } from './Picker';
 import { Said, doubtful } from './requests';
-import { ALL_CITED, ALL_MARKS, CitedFilter, Finder, Hit, MarkFilter, NO_CODE, SHORTEST, around, filterCited, filterMarks, inOrder, isPrimary, labelAt, lookedAtHere, marksOf, noteAt } from './search';
+import { ALL_CITED, ALL_MARKS, CitedFilter, Finder, Hit, MarkFilter, NO_CODE, SHORTEST, around, asText, filterCited, filterMarks, inOrder, isPrimary, labelAt, lookedAtHere, marksOf, noteAt } from './search';
 import type { Range } from './text';
 import { SOURCE_KINDS, STANCES, pageLabel } from './types';
 
@@ -14,16 +14,18 @@ export interface Kept {
   search: { said: string; whole: boolean; shown: number };
   marks: MarkFilter & { shown: number };
   cited: CitedFilter & { everywhere: boolean; shown: number };
+  /** The tree of the codes, and which of them are open in it. */
+  codes: { said: string; open: Set<string>; shown: number };
   /** How far down each one is, by its name. */
   scrolled: Record<string, number>;
   /** The search was opened by its button: only then does it open the keyboard. */
   fresh: boolean;
 }
-const SOME = 50; // of a list at a time
-export const nothingAsked = (): Kept => ({ search: { said: '', whole: false, shown: SOME }, marks: { ...ALL_MARKS, shown: SOME }, cited: { ...ALL_CITED, everywhere: false, shown: SOME }, scrolled: {}, fresh: false });
+export const SOME = 50; // of a list at a time
+export const nothingAsked = (): Kept => ({ search: { said: '', whole: false, shown: SOME }, marks: { ...ALL_MARKS, shown: SOME }, cited: { ...ALL_CITED, everywhere: false, shown: SOME }, codes: { said: '', open: new Set(), shown: SOME }, scrolled: {}, fresh: false });
 
 /** Something of `Kept`, for the list that shows it. Asking something else shows the beginning again. */
-function useAsked<K extends 'search' | 'marks' | 'cited'>(kept: RefObject<Kept>, which: K): [Kept[K], (change: Partial<Kept[K]>) => void] {
+export function useAsked<K extends 'search' | 'marks' | 'cited' | 'codes'>(kept: RefObject<Kept>, which: K): [Kept[K], (change: Partial<Kept[K]>) => void] {
   const [, turn] = useState(0);
   return [kept.current[which], (change) => { kept.current[which] = { ...kept.current[which], shown: SOME, ...change }; turn((n) => n + 1); }];
 }
@@ -54,9 +56,9 @@ export function Field({ name, value, onSay, fresh }: { name: string; value: stri
   );
 }
 
-const Chip = ({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) =>
+export const Chip = ({ on, onClick, children }: { on: boolean; onClick: () => void; children: ReactNode }) =>
   <button className={`btn !text-sm min-h-10 !px-3 ${on ? '!border-accent !text-white' : ''}`} aria-pressed={on} onClick={onClick}>{children}</button>;
-const Count = ({ children }: { children: ReactNode }) => <p className="text-xs text-muted my-3" data-count aria-live="polite">{children}</p>;
+export const Count = ({ children }: { children: ReactNode }) => <p className="text-xs text-muted my-3" data-count aria-live="polite">{children}</p>;
 const More = ({ shown, total, onMore }: { shown: number; total: number; onMore: (shown: number) => void }) =>
   shown < total && <button className="btn !text-sm min-h-11 w-full mt-3" onClick={() => onMore(shown + SOME)}>Mostrar mais {Math.min(SOME, total - shown)}</button>;
 const n = (n: number) => n.toLocaleString('pt-BR');
@@ -103,15 +105,16 @@ export function Search({ book, finder, kept, current, onGo }: { book: Book; find
 
 const KINDS: Record<string, string> = { underline: 'sublinhado', note: 'nota na página', text: 'texto na página', image: 'imagem', ink: 'desenho' };
 
-export function MarkList({ book, codes, kept, onChoose }: { book: Book; codes: Code[]; kept: RefObject<Kept>; onChoose: (key: string, page: number, offset: number | null) => void }) {
+export function MarkList({ book, codes, kept, onChoose, onCode, onCopy }: { book: Book; codes: Code[]; kept: RefObject<Kept>; onChoose: (key: string, page: number, offset: number | null) => void; /** Opens a code, to be changed; undefined when they cannot be. */ onCode?: (key: string) => void; onCopy: (text: string) => void }) {
   const [asked, ask] = useAsked(kept, 'marks');
   const all = useMemo(() => marksOf(book.contents), [book.contents]);
   const colors = useMemo(() => { const own = new Set(all.map((l) => l.mark.color)); return [...COLORS.filter(([c]) => own.delete(c)), ...[...own].map((c): [string, string] => [c, `cor ${c}`])]; }, [all]);
-  const used = useMemo(() => allCodes(all.flatMap((l) => l.mark.tags.filter(isCode))), [all]);
+  const chosen = codes.find((c) => c.key === asked.code);
+  const used = useMemo(() => allCodes([...all.flatMap((l) => l.mark.tags.filter(isCode)), ...(chosen ? [chosen.tag] : [])]), [all, chosen]); // also one that came from the tree and nothing here has
   // What nothing has any more is not asked, as the list no longer shows it to be turned off.
   const filter: MarkFilter = { said: asked.said, commented: asked.commented, colors: asked.colors.filter((c) => colors.some(([o]) => o === c)), code: asked.code === NO_CODE || used.some((t) => keyOf(t) === asked.code) ? asked.code : '' };
   const found = useMemo(() => filterMarks(all, filter), [all, JSON.stringify(filter)]);
-  if (!all.length) return <p className="text-sm text-muted">Este livro ainda não tem destaques. Segure o dedo sobre uma palavra, ou risque com a caneta, para escolher um trecho.</p>;
+  if (!all.length && !chosen) return <p className="text-sm text-muted">Este livro ainda não tem destaques. Segure o dedo sobre uma palavra, ou risque com a caneta, para escolher um trecho.</p>;
   return (
     <section aria-label="Destaques do livro" data-said={asked.said}>
       <Field name="Buscar no trecho ou no comentário" value={asked.said} onSay={(said) => ask({ said })} />
@@ -133,7 +136,19 @@ export function MarkList({ book, codes, kept, onChoose }: { book: Book; codes: C
         )}
         <Chip on={filter.commented} onClick={() => ask({ commented: !filter.commented })}>Com comentário</Chip>
       </div>
-      <Count>{found.length === all.length ? (all.length === 1 ? '1 destaque' : `${n(all.length)} destaques`) : `${n(found.length)} de ${n(all.length)} destaques`}</Count>
+      {chosen && (
+        <div data-chosen-code className="mt-3 border border-line rounded p-3 space-y-2 text-sm">
+          <div className="flex items-center gap-2">
+            <Dot color={chosen.color} /><span className="flex-1 min-w-0 flex"><Path path={chosen.path} /></span>
+            {onCode && <button className="btn !text-sm min-h-10 !px-3" onClick={() => onCode(chosen.key)}>Editar o código</button>}
+          </div>
+          {chosen.memo && <p className="text-muted whitespace-pre-line break-words">{chosen.memo}</p>}
+        </div>
+      )}
+      <div className="flex items-center gap-2 mt-2">
+        <div className="flex-1"><Count>{found.length === all.length ? (all.length === 1 ? '1 destaque' : `${n(all.length)} destaques`) : `${n(found.length)} de ${n(all.length)} destaques`}</Count></div>
+        {found.length > 0 && <button className="btn !text-sm min-h-10 !px-3" aria-label="Copiar estes destaques" onClick={() => onCopy(asText(book, found))}>Copiar</button>}
+      </div>
       {found.slice(0, asked.shown).map(({ mark, page, offset }) => {
         const own = [...new Map(mark.tags.filter(isCode).map((t) => [keyOf(t), t])).values()];
         return (

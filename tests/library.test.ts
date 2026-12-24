@@ -94,7 +94,7 @@ test('the highlights survive the book being deleted, and all being lost when the
   await go(address());
   await library();
   await add(copy, 'book.pdf', 'book.stacks');
-  expect(await text()).toContain('1 destaque ou correção recuperado');
+  expect(await text()).toContain('1 destaque, código ou correção recuperado');
   await press('An Invented Book');
   await settled();
   expect(await marks(RED)).toBe(1);

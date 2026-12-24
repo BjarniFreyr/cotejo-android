@@ -1,4 +1,4 @@
-import { ReactNode, useEffect, useRef } from 'react';
+import { ReactNode, RefObject, useEffect, useRef } from 'react';
 
 /** The paper that a book is read on. Its colours are in `index.css`, by `data-theme`, and nothing else knows of them: with another one, nothing is painted, drawn or measured again. */
 export type Theme = 'white' | 'sepia' | 'night';
@@ -6,11 +6,11 @@ const THEMES: [Theme, string][] = [['white', 'Branco'], ['sepia', 'Sépia'], ['n
 export const [SMALLEST, LARGEST] = [0.5, 4];
 
 /** A box over the page. A touch outside only closes it: the page under it does not get the touch. */
-export function Box({ name, className, onClose, children }: { name: string; className: string; onClose: () => void; children: ReactNode }) {
+export function Box({ name, className, first, onClose, children }: { name: string; className: string; /** What takes the focus, when the box is only for writing in it. */ first?: RefObject<HTMLElement | null>; onClose: () => void; children: ReactNode }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     dialog.current!.showModal();
-    dialog.current!.focus(); // and not a field, which would open the keyboard over the page
+    (first?.current ?? dialog.current!).focus(); // and not any field, which would open the keyboard over the page
   }, []);
   return (
     <dialog ref={dialog} tabIndex={-1} aria-label={name} onClose={onClose} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}

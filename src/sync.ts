@@ -1,8 +1,10 @@
 // The highlights and the codes between the tablet and zotero.org. Nobody asked for it and nothing leaves the tablet until the user gives a key, and then lets it send.
 import { useSyncExternalStore } from 'react';
-import { NOTE_TAG, isCode, readNotes } from './codes';
+import { Codebook, NOTE_TAG, isCode, readNotes } from './codes';
+import { Edit, Move, applied, movedTag, newNote, retagged, revivals, revive, saysTheSame, writeNote } from './edits';
+import { newKey } from './marks';
 import { Annotation, bodyOf, thereOf } from './states';
-import { Account, Shelved, allBooks, allChanges, compare, isWaiting, keepThere, kept, refuse, setSetting, setting, settle, trying, updateBook } from './store';
+import { Account, Shelved, addEdits, allBooks, allChanges, compare, isWaiting, keepCodebook, keepThere, kept, keptCodes, moveIs, refuse, setSetting, setting, settle, trying, updateBook } from './store';
 
 const API = 'https://api.zotero.org'; // with that of Koofr, the only addresses the page may reach: see the CSP in index.html
 const BATCH = 50; // the most Zotero takes at a time
@@ -125,23 +127,84 @@ async function syncBook(account: Account, book: Shelved): Promise<number> {
 
 // --------------------------------------------------------------------------- the codes
 
+const codeTags = (account: Account) => all<{ tag: string }>(account, 'tags?q=cod:&qmode=startsWith&sort=title');
+const AT_ONCE = 10; // tags in one address
+
+/** Puts the new tags on everything in the library that has the old ones, also outside of the books that are here, and in the trash. Gives whether there may be more. */
+async function retag(account: Account, move: Move): Promise<boolean> {
+  const tags = await codeTags(account);
+  if (typeof tags === 'string') return false;
+  const names = [...new Set(tags.found.map((t) => t.tag))].filter((t) => movedTag(t, move) !== t);
+  let more = false;
+  for (let n = 0; n < names.length; n += AT_ONCE) {
+    const items = await all<{ data: { key: string; version: number; tags?: { tag: string; type?: number }[] } }>(account, `items?includeTrashed=1&tag=${encodeURIComponent(names.slice(n, n + AT_ONCE).join(' || '))}&sort=dateAdded&direction=asc`);
+    if (typeof items === 'string') continue;
+    const bodies = items.found.flatMap(({ data }) => { const tags = retagged(data.tags ?? [], move); return tags ? [{ key: data.key, version: data.version, tags }] : []; });
+    for (let k = 0; k < bodies.length; k += BATCH) {
+      const answer = await ask(account.key, `/users/${account.user}/items`, { body: bodies.slice(k, k + BATCH) });
+      if (!answer.ok) throw new NotNow(`O Zotero recusou a mudança nos códigos (${answer.status}). Ela espera aqui.`);
+      for (const failed of Object.values((await answer.json() as Report).failed ?? {})) {
+        if (failed.code !== 412 && failed.code !== 404) throw new NotNow(`O Zotero recusou a mudança nos códigos: ${String(failed.message).slice(0, 300)}`);
+        more = true; // it changed there at this very moment
+      }
+    }
+  }
+  return more;
+}
+
+/** The other names of the codes, one at a time and in order. They go before the highlights, whose changes already have the new names. */
+async function sendMoves(account: Account) {
+  for (;;) {
+    const move = (await keptCodes()).edits.find((e): e is Edit & Move => e.what === 'move' && e.stage !== 'done');
+    if (!move) return;
+    if (!(await moveIs(move.id, 'started'))) continue; // it was undone meanwhile
+    for (let round = 0; await retag(account, move); round++) if (round === 4) throw new NotNow('Os destaques estão mudando no Zotero neste momento. Tento de novo sozinho.');
+    await moveIs(move.id, 'done');
+    say({});
+  }
+}
+
 /**
- * The codes of the library, with the note that has their colours and memos. Nothing is written there: what is put on a highlight goes with it.
- * `seen` is the version of the library that the books gave: if the codes are not older, there is nothing to ask. `again` is that the user
- * asked for it, perhaps after letting the key read notes, which does not change the version.
+ * The codes of the library, with the note that has their colours and memos. `seen` is the version of the library that the books gave: if the codes
+ * are not older, there is nothing to ask. `again` is that the user asked for it, perhaps after letting the key read notes, which does not change
+ * the version. `sends` is whether what was done to the codes may be written in the note. It is written over what is there at that moment.
  */
-async function syncCodebook(account: Account, seen: number, again: boolean) {
-  const library = `users/${account.user}`;
-  const last = await setting('codebook');
-  if (last?.library === library && last.version >= seen && !(again && last.hidden)) return;
-  const tags = await all<{ tag: string }>(account, 'tags?q=cod:&qmode=startsWith&sort=title');
-  const notes = await all<{ data: { note?: string; dateAdded?: string } }>(account, `items?itemType=note&tag=${NOTE_TAG}&sort=dateAdded&direction=asc`);
-  if (typeof tags === 'string' || typeof notes === 'string') return;
-  // Zotero does not say that it hides the notes.
-  const hidden = !notes.found.length && !(await (await ask(account.key, '/keys/current')).json() as Key).access?.user?.notes;
-  const used = [...new Set(tags.found.map((t) => t.tag).filter(isCode))]; // one put by hand and by a program comes twice
-  await setSetting('codebook', { library, version: tags.version, at: new Date().toISOString(), used, ...readNotes(notes.found.map((n) => n.data.note ?? ''), used), hidden });
-  say({});
+async function syncCodebook(account: Account, seen: number, again: boolean, sends: boolean): Promise<Codebook | undefined> {
+  const { library, book: last, edits } = await keptCodes();
+  if (last && last.version >= seen && !(again && last.hidden) && !(sends && edits.length)) return last;
+  for (let round = 0; ; round++) {
+    const tags = await codeTags(account);
+    const notes = await all<{ data: { key: string; version: number; note?: string; dateAdded?: string } }>(account, `items?itemType=note&tag=${NOTE_TAG}&sort=dateAdded&direction=asc`);
+    if (typeof tags === 'string' || typeof notes === 'string') return last;
+    // Zotero does not say that it hides the notes. One that is not seen is not written either, or there would be two.
+    const hidden = !notes.found.length && !(await (await ask(account.key, '/keys/current')).json() as Key).access?.user?.notes;
+    const used = [...new Set(tags.found.map((t) => t.tag).filter(isCode))]; // one put by hand and by a program comes twice
+    const read = { used, ...readNotes(notes.found.map((n) => n.data.note ?? ''), used) };
+    let watched = last?.revived ?? {};
+    if (!hidden && sends) {
+      const { again, left } = revive(watched, read);
+      if (again.length) await addEdits(again);
+      watched = left;
+    }
+    // One that has a new name goes to the note only after the highlights have it: the plugin would find the old one still in use.
+    const waiting = !hidden && sends ? (await keptCodes()).edits : [];
+    const until = waiting.findIndex((e) => e.what === 'move' && e.stage !== 'done');
+    const ready = until < 0 ? waiting : waiting.slice(0, until);
+    const next = applied(read, ready);
+    const [note] = notes.found;
+    if (ready.length && !saysTheSame(note?.data.note ?? '', next)) {
+      const body = note ? { key: note.data.key, version: note.data.version } : newNote(newKey());
+      const answer = await ask(account.key, `/users/${account.user}/items`, { body: [{ ...body, note: writeNote(next, note?.data.note) }] });
+      if (!answer.ok) throw new NotNow(`O Zotero recusou o catálogo de códigos (${answer.status}). O que você fez espera aqui.`);
+      const failed = (await answer.json() as Report).failed?.[0];
+      if (failed?.code === 412 && round < 4) continue; // somebody wrote it meanwhile
+      if (failed) throw new NotNow(`O Zotero recusou o catálogo de códigos: ${String(failed.message).slice(0, 300)}`);
+    }
+    const now: Codebook = { library, version: tags.version, at: new Date().toISOString(), ...next, hidden, revived: { ...watched, ...revivals(read.meta, next.meta) } };
+    await keepCodebook(now, ready.map((e) => e.id));
+    say({});
+    return now;
+  }
 }
 
 // --------------------------------------------------------------------------- when
@@ -168,13 +231,17 @@ export function sync(whole = false): Promise<void> {
     if (!account) return;
     const waiting = new Set((await allChanges()).filter(isWaiting).map((c) => c.book));
     const books = (await allBooks()).filter((b) => b.attachment && (whole || b.id === reading || waiting.has(b.id)));
-    if (!books.length) return;
+    const { book: codes, edits } = await keptCodes();
+    const sends = account.sending && account.writes;
+    if (!books.length && !whole && codes && !(sends && edits.length)) return;
     say({ busy: true });
     let trouble = '';
     try {
       let seen = 0;
+      // Without having read the note, or without being able to, it is not known what the codes have.
+      if (sends && edits.some((e) => e.what === 'move') && !(await syncCodebook(account, 0, true, false))?.hidden) await sendMoves(account);
       for (const book of books) seen = Math.max(seen, await syncBook(account, book));
-      await syncCodebook(account, seen, whole);
+      await syncCodebook(account, seen, whole, sends);
     } catch (e) {
       trouble = e instanceof NotNow ? e.message : `Não consegui sincronizar: ${e instanceof Error ? e.message : e}`;
       if (!timer) timer = window.setTimeout(sync, AGAIN);
@@ -187,7 +254,7 @@ export function sync(whole = false): Promise<void> {
   return next;
 }
 /** A little after the last change, so that a comment does not go letter by letter. */
-export const syncSoon = () => { clearTimeout(timer); timer = window.setTimeout(sync, SOON); };
+export const syncSoon = (after = SOON) => { clearTimeout(timer); timer = window.setTimeout(sync, after); };
 export const nowReading = (book: string) => { reading = book; if (book) syncSoon(); };
 
 export function startSync() {

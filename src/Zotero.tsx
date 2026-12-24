@@ -3,7 +3,7 @@ import { useConfirm } from './Confirm';
 import { useOnline } from './Connection';
 import { said } from './Library';
 import { UNITS, merge } from './states';
-import { Account, Change, Saved, Shelved, allBooks, allChanges, decide, isStuck, isWaiting, setSetting, setting } from './store';
+import { Account, Change, Saved, Shelved, allBooks, allChanges, decide, isStuck, isWaiting, keptCodes, setSetting, setting } from './store';
 import { connect, sync, syncSoon, tell, useSync } from './sync';
 
 const when = (at: string) => new Date(at).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' });
@@ -65,7 +65,7 @@ export function Stuck({ change: c, title }: { change: Change; title?: string }) 
   );
 }
 
-interface Kept { account: Account | undefined; changes: Change[]; books: Shelved[]; /** The key does not read the note with the colours and memos of the codes. */ hidden: boolean }
+interface Kept { account: Account | undefined; changes: Change[]; books: Shelved[]; /** The key does not read the note with the colours and memos of the codes. */ hidden: boolean; /** How many changes to the codes themselves wait to be sent. */ edits: number }
 
 /** The account, what waits to be sent, and what the user has to choose. In the library, of every book; in the reader, of the one that is open. */
 export function Zotero({ book }: { book?: string }) {
@@ -77,13 +77,13 @@ export function Zotero({ book }: { book?: string }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const load = async () => {
-    const [account, changes, books, codebook] = await Promise.all([setting('account'), allChanges(), allBooks(), setting('codebook')]);
+    const [account, changes, books, codebook] = await Promise.all([setting('account'), allChanges(), allBooks(), keptCodes()]);
     const mine = (id: string) => !book || id === book;
-    setKept({ account, changes: changes.filter((c) => mine(c.book)), books: books.filter((b) => mine(b.id)), hidden: !!codebook?.hidden });
+    setKept({ account, changes: changes.filter((c) => mine(c.book)), books: books.filter((b) => mine(b.id)), hidden: !!codebook.book?.hidden, edits: codebook.edits.length });
   };
   useEffect(() => { load().catch((e) => setProblem(said(e))); }, [status.turn]);
   if (!kept) return null;
-  const { account, changes, books, hidden } = kept;
+  const { account, changes, books, hidden, edits } = kept;
 
   const run = async (what: () => Promise<unknown>) => {
     setBusy(true);
@@ -92,6 +92,7 @@ export function Zotero({ book }: { book?: string }) {
     setBusy(false);
   };
   const waiting = changes.filter(isWaiting);
+  const codes = edits === 1 ? '1 mudança nos códigos espera' : `${edits} mudanças nos códigos esperam`;
   const stuck = changes.filter(isStuck);
   const old = books.filter((b) => b.packSize > 0 && b.attachment === undefined);
   const outside = books.filter((b) => b.attachment === '');
@@ -101,14 +102,14 @@ export function Zotero({ book }: { book?: string }) {
   const send = async (sending: boolean) => {
     if (sending && !(await confirm({
       title: 'Enviar ao Zotero?', yes: 'Enviar',
-      said: [`O que você destacar aqui é gravado na biblioteca de “${account!.name}”.`, ...(waiting.length ? [waiting.length === 1 ? 'Há 1 mudança esperando.' : `Há ${waiting.length} mudanças esperando.`] : [])],
+      said: [`O que você destacar aqui é gravado na biblioteca de “${account!.name}”.`, ...(waiting.length ? [waiting.length === 1 ? 'Há 1 mudança esperando.' : `Há ${waiting.length} mudanças esperando.`] : []), ...(edits ? [`${edits === 1 ? 'Há 1 mudança nos códigos' : `Há ${edits} mudanças nos códigos`}, que vale para toda a biblioteca, e não só para os livros daqui.`] : [])],
     }))) return;
     run(async () => { await setSetting('account', { ...account!, sending }); if (sending) sync(true).catch(() => {}); });
   };
 
   const leave = async () => {
     const left = waiting.length === 1 ? '1 mudança ainda não foi enviada, e espera aqui até você conectar de novo.' : `${waiting.length} mudanças ainda não foram enviadas, e esperam aqui até você conectar de novo.`;
-    if (await confirm({ title: 'Desconectar a conta?', said: ['A chave é apagada deste aparelho. Os destaques ficam.', ...(waiting.length ? [left] : [])], yes: 'Desconectar', danger: true })) run(() => setSetting('account', undefined));
+    if (await confirm({ title: 'Desconectar a conta?', said: ['A chave é apagada deste aparelho. Os destaques ficam.', ...(waiting.length ? [left] : []), ...(edits ? [`${codes} aqui, para esta mesma conta.`] : [])], yes: 'Desconectar', danger: true })) run(() => setSetting('account', undefined));
   };
 
   return (
@@ -124,11 +125,11 @@ export function Zotero({ book }: { book?: string }) {
         </form>
       ) : (
         <>
-          <p>Conta <b>{account.name}</b>. {last ? `Sincronizado em ${when(last)}.` : 'Ainda não sincronizado.'} {waiting.length > 0 && (waiting.length === 1 ? '1 mudança espera o envio.' : `${waiting.length} mudanças esperam o envio.`)}</p>
+          <p>Conta <b>{account.name}</b>. {last ? `Sincronizado em ${when(last)}.` : 'Ainda não sincronizado.'} {waiting.length > 0 && (waiting.length === 1 ? '1 mudança espera o envio.' : `${waiting.length} mudanças esperam o envio.`)} {edits > 0 && `${codes} o envio.`}</p>
           {account.writes ? (
             <label className="flex items-center gap-3 min-h-10">
               <input type="checkbox" className="w-5 h-5" checked={account.sending} disabled={busy} onChange={(e) => send(e.target.checked)} />
-              <span>Enviar ao Zotero o que eu destacar aqui</span>
+              <span>Enviar ao Zotero o que eu fizer aqui</span>
             </label>
           ) : <p className="text-muted">Esta chave só lê: os destaques vêm do Zotero, e os daqui não vão para lá.</p>}
           {!online ? <p className="text-muted" data-offline>Sem internet. O que você fizer fica guardado aqui, e a sincronização continua sozinha quando ela voltar.</p>

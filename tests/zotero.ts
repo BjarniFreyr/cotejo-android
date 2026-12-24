@@ -47,20 +47,27 @@ class Zotero {
         const tags = new Map([...this.items.values()].flatMap((d) => (d.tags ?? []) as Data[]).map((t) => [`${t.tag}|${t.type ?? 0}`, { tag: t.tag, meta: { type: t.type ?? 0 } }]));
         return list([...tags.values()].filter((t) => t.tag.toLowerCase().startsWith(asked.get('q')!)));
       }
+      // By tag, one of some: of any kind of item, highlights too, and with no difference between capitals or accents.
+      if (url.pathname === '/users/77/items' && !asked.has('itemType')) {
+        const plain = (t: string) => t.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+        const wanted = asked.get('tag')!.split(/\s+\|\|\s+/).map(plain);
+        return list(whole([...this.items.values()].filter((d) => (asked.get('includeTrashed') === '1' || !d.deleted) && d.tags?.some((t: Data) => wanted.includes(plain(t.tag))))));
+      }
       // The notes are left out, without a word, when the key does not read them.
       if (url.pathname === '/users/77/items' && asked.get('itemType') === 'note') return list(whole(this.readsNotes ? this.notes.filter((n) => n.tags.some((t: Data) => t.tag === asked.get('tag'))) : []));
       if (url.pathname !== `/users/77/items/${this.attachment}/children`) return { status: 404, body: 'Item not found' };
-      return list(whole([...this.items.values()].filter((d) => asked.get('includeTrashed') === '1' || !d.deleted)));
+      return list(whole([...this.items.values()].filter((d) => (d.parentItem ?? this.attachment) === this.attachment && (asked.get('includeTrashed') === '1' || !d.deleted))));
     }
     if (!this.writes) return { status: 403, body: 'Write access denied' };
     if (headers['content-type'] !== 'application/json' || body.length > 50) return { status: 400, body: 'Invalid' };
     const report = { successful: {} as Data, success: {} as Data, unchanged: {} as Data, failed: {} as Data };
     body.forEach((sent: Data, n: number) => {
-      const old = this.items.get(sent.key);
+      const note = this.notes.find((o) => o.key === sent.key);
+      const old = note ?? this.items.get(sent.key);
       const fail = (code: number, message: string) => { report.failed[n] = { key: sent.key, code, message }; };
       if (old && old.version > sent.version) return fail(412, `Item has been modified since specified version (expected ${sent.version}, found ${old.version})`);
       if (!old && sent.version > 0) return fail(404, "Item doesn't exist");
-      if (!old && (sent.itemType !== 'annotation' || sent.parentItem !== this.attachment)) return fail(400, 'Annotation must have a parent item');
+      if (!old && sent.itemType !== 'note' && (sent.itemType !== 'annotation' || sent.parentItem !== this.attachment)) return fail(400, 'Annotation must have a parent item');
       if ('annotationSortIndex' in sent && !(this.epub ? /^\d{5}\|\d{8}$/ : /^\d{5}\|\d{6}\|\d{5}$/).test(sent.annotationSortIndex)) return fail(400, `Invalid sortIndex '${sent.annotationSortIndex}'`);
       if (sent.annotationColor && !/^#[0-9a-f]{6}$/.test(sent.annotationColor)) return fail(400, 'annotationColor must be a hex color');
       if (sent.tags?.some((t: Data) => !t.tag || [...t.tag].length > 255)) return fail(413, 'Tag too long');
@@ -69,7 +76,8 @@ class Zotero {
       if (data.deleted) data.deleted = true; else delete data.deleted;
       if (old && JSON.stringify({ ...data, version: 0 }) === JSON.stringify({ ...old, version: 0 })) { report.unchanged[n] = sent.key; return; }
       data.version = ++this.version;
-      this.items.set(sent.key, data);
+      if (data.itemType === 'note') this.notes = [...this.notes.filter((o) => o !== note), { dateAdded: '2026-12-24T00:00:00Z', ...data }];
+      else this.items.set(sent.key, data);
       report.successful[n] = { key: sent.key, version: data.version, data };
     });
     return { status: 200, headers: versions(), body: report };

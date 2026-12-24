@@ -1,9 +1,10 @@
-// The names of the codes, and the note with the codebook, which is only read here. The rules are those of `codebook.py` of Cotejo and of
-// `qda-codes.js`, of the plugin: a code is a tag, `cod: theme/subtheme`, and its colour and memo are in the note. No page, database or network.
+// The names of the codes, and reading the note with the codebook: what is done to it is in `edits.ts`. The rules are those of `codebook.py` of
+// Cotejo and of `qda-codes.js`, of the plugin: a code is a tag, `cod: theme/subtheme`, and its colour and memo are in the note. No page, database or network.
 
-const PREFIX = 'cod:';
+export const PREFIX = 'cod:';
 export const NOTE_TAG = '_qda-codes-codebook';
 const MAX_TAG = 255; // characters: Zotero refuses a highlight with a longer one
+export const tooLong = (tag: string) => [...tag].length > MAX_TAG;
 
 // --------------------------------------------------------------------------- names
 
@@ -32,7 +33,7 @@ export function above(path: string): string[] {
 export const nameOf = (path: string) => { const up = above(path).at(-1); return up === undefined ? path : path.slice(up.length + 1); };
 
 /** Whether this library writes `cod: theme` or `cod:theme`. */
-function headOf(tags: string[]): string {
+export function headOf(tags: string[]): string {
   const spaced = tags.filter((t) => t[PREFIX.length] === ' ').length;
   return PREFIX + (!tags.length || spaced > tags.length / 2 ? ' ' : '');
 }
@@ -68,7 +69,7 @@ export function tagFor(name: string, known: string[]): string {
   if (there) return there;
   const start = above(path).reverse().find((up) => names.has(up.toLowerCase()));
   const tag = headOf(known) + (start === undefined ? path : pathOf(names.get(start.toLowerCase())!) + path.slice(start.length));
-  return [...tag].length <= MAX_TAG ? tag : '';
+  return tooLong(tag) ? '' : tag;
 }
 
 /** The tags of a highlight with a code, or as they are if it has it, however it is written. */
@@ -77,7 +78,7 @@ export const withoutCode = (tags: string[], key: string) => tags.filter((t) => !
 
 // --------------------------------------------------------------------------- the note
 
-interface Meta { color: string; memo: string; updatedAt: number; removed: boolean }
+export interface Meta { color: string; memo: string; updatedAt: number; removed: boolean }
 
 /** The codes of a library when it was last asked: those on something, and what the note says, by key. */
 export interface Codebook {
@@ -85,6 +86,8 @@ export interface Codebook {
   used: string[]; codes: string[]; meta: Map<string, Meta>;
   /** There may be a note, but the key of the user does not read notes. */
   hidden: boolean;
+  /** Codes that had been deleted and came back here, with what the plugin may erase: see `revivals`. */
+  revived?: Record<string, { color: string; memo: string; at: number }>;
 }
 
 const NAMED: Record<string, string> = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'", nbsp: '\u00a0' };
@@ -94,18 +97,19 @@ const plainText = (html: string) => html.replace(/<br\s*\/?>/gi, '\n').replace(/
   return code <= 0x10ffff ? String.fromCodePoint(code) : all;
 });
 
-/** What a note says of the codes; empty when it says nothing. The editor of notes may take the mark off the <pre>. */
-function sectionOf(note: string): { codes?: unknown; meta?: unknown } {
+/** What a note says, by prefix; empty when it says nothing. The editor of notes may take the mark off the <pre>. */
+export function prefixesOf(note: string): Record<string, any> {
   for (const kind of [/<pre\b[^>]*data-qdacodes-store[^>]*>([\s\S]*?)<\/pre>/gi, /<pre\b[^>]*>([\s\S]*?)<\/pre>/gi]) for (const [, block] of note.matchAll(kind)) {
     try {
       const data = JSON.parse(plainText(block).trim());
-      if (data?.qdaCodesCodebook) return data.prefixes?.[PREFIX] ?? {};
+      if (data?.qdaCodesCodebook) return data.prefixes && typeof data.prefixes === 'object' ? data.prefixes : {};
     } catch { /* it is something else */ }
   }
   return {};
 }
+export const sectionOf = (note: string): { codes?: unknown; meta?: unknown } => prefixesOf(note)[PREFIX] ?? {};
 
-function metaOf(value: any): Meta | null {
+export function metaOf(value: any): Meta | null {
   if (!value || typeof value !== 'object') return null;
   const removed = !!value.removed;
   return {

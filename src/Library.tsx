@@ -55,7 +55,7 @@ async function add(files: File[], say: (text: string) => void): Promise<string[]
       else if (start[0] === 0x7b) {
         restored += await restore(file);
         sendSoon();
-        problems.push(restored ? `Cópia de segurança: ${many(restored, 'destaque ou correção recuperado', 'destaques e correções recuperados')}.` : 'O que há nesta cópia já estava aqui.');
+        problems.push(restored ? `Cópia de segurança: ${many(restored, 'destaque, código ou correção recuperado', 'destaques, códigos e correções recuperados')}.` : 'O que há nesta cópia já estava aqui.');
       } else problems.push(`“${file.name}” não é um PDF, um EPUB nem um pacote do Cotejo.`);
     } catch (e) {
       problems.push(`Não consegui ler “${file.name}”: ${said(e)}`);
@@ -141,7 +141,7 @@ const NOTHING: Pending = { made: 0, waiting: 0, stuck: 0, asked: 0 };
 interface Shelf { books: Shelved[]; pending: Map<string, Pending>; /** The corrections of all the books, also of those that left. */ asked: number; order: Order; copied: string; since: number; total: number; used: number; free: number; safe: boolean }
 
 async function look(): Promise<Shelf> {
-  const [books, changes, requests, account, order, copied, { usage = 0, quota = 0 }, safe] = await Promise.all([allBooks(), allChanges(), allRequests(), setting('account'), setting('order'), setting('copied'), navigator.storage.estimate(), navigator.storage.persisted()]);
+  const [books, changes, requests, account, order, copied, edits = [], { usage = 0, quota = 0 }, safe] = await Promise.all([allBooks(), allChanges(), allRequests(), setting('account'), setting('order'), setting('copied'), setting('edits'), navigator.storage.estimate(), navigator.storage.persisted()]);
   const pending = new Map(books.map((b) => [b.id, { ...NOTHING }]));
   const goes = new Set(books.filter((b) => b.attachment && account?.writes).map((b) => b.id));
   for (const c of changes) {
@@ -153,7 +153,7 @@ async function look(): Promise<Shelf> {
   }
   const open = requests.filter((r) => !r.withdrawn);
   for (const r of open) { const of = pending.get(r.book); if (of) of.asked++; }
-  const done = [...changes, ...requests];
+  const done = [...changes, ...requests, ...edits.map((e) => ({ at: new Date(e.at).toISOString() }))];
   return { books, pending, asked: open.length, order: order ?? 'opened', copied: copied ?? '', since: done.filter((c) => c.at > (copied ?? '')).length, total: done.length, used: usage, free: quota - usage, safe };
 }
 
@@ -277,7 +277,7 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
       {shelf && shelf.total > 0 && (
         <section className="card p-3 flex flex-wrap items-center gap-3 text-sm">
           <p className="flex-1 min-w-60">
-            <b>Cópia de segurança dos destaques e das correções.</b> O que ainda não foi para o Zotero ou para o Cotejo só existe neste aparelho. {shelf.copied ? `Última cópia em ${new Date(shelf.copied).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}; ${shelf.since ? `${many(shelf.since, 'mudança', 'mudanças')} desde então` : 'nada mudou desde então'}.` : 'Você ainda não fez nenhuma.'}
+            <b>Cópia de segurança dos destaques, dos códigos e das correções.</b> O que ainda não foi para o Zotero ou para o Cotejo só existe neste aparelho. {shelf.copied ? `Última cópia em ${new Date(shelf.copied).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}; ${shelf.since ? `${many(shelf.since, 'mudança', 'mudanças')} desde então` : 'nada mudou desde então'}.` : 'Você ainda não fez nenhuma.'}
             <span className="block text-muted">Para recuperar, adicione o arquivo da cópia como se fosse um livro.</span>
           </p>
           <button className="btn" disabled={!!busy} onClick={copy}>Fazer uma cópia</button>
