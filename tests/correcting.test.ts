@@ -189,7 +189,7 @@ test('requests go to Koofr, one taken back is said to be, and Stacks answers in 
   // Another, in the book, goes by itself; without internet it waits.
   await reopen();
   let tries = 0;
-  koofr.before = (name) => (name === 'pedidos.json' && ++tries ? false : undefined);
+  koofr.before = (name) => (name.startsWith('pedidos-') && ++tries ? false : undefined);
   await press('Conferir a duvidosa');
   await press('Não é citação');
   await b.until('a try', () => tries > 0);

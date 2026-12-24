@@ -12,15 +12,17 @@ from pathlib import Path
 import stacks  # noqa: F401, first: it is what lets the others be found
 from tests import corpus, files  # before `app`, as it says where the database is
 from app import db
+from app.services import tablet_requests
 
 import koofr
 import send
 from test_bundle import become_epub, in_zotero
 from test_koofr import Fake
+from tests import test_tablet_requests as asking  # the module, or its tests would run here too
 from tests.test_reader import ReaderCase
 
 
-class TestSend(ReaderCase):
+class KoofrCase(ReaderCase):
     def setUp(self):
         super().setUp()
         Fake.files, Fake.folders, Fake.parts, Fake.busy = {}, set(), True, 0
@@ -33,6 +35,13 @@ class TestSend(ReaderCase):
         self.addCleanup(change.stop)
         self.koofr = koofr.Koofr("eu@exemplo.org", "segredo é", f"http://127.0.0.1:{server.server_port}")
 
+    def look(self):
+        said = []
+        send.program(["look"], self.koofr, said.append)
+        return said[-1]
+
+
+class TestSend(KoofrCase):
     def run_(self, *args):
         self.said = []
         return send.run([str(a) for a in args], self.koofr, self.said.append)
@@ -116,9 +125,9 @@ class TestSend(ReaderCase):
         self.assertEqual((book["title"], book["size"]), ("Os meninos do cais", self.index()[0]["pdf"]["size"]))
         # As `tell` of the reader writes it.
         told = {"format": 1, "at": "2026-03-01T00:00:00Z", "books": [{"id": book["id"], "title": "x", "attachment": "", "size": book["size"], "made": book["made"]}]}
-        Fake.files[send.TABLET] = json.dumps(told).encode()
+        Fake.files["tablet.json"] = json.dumps(told).encode()
         asked = {"format": 1, "at": "2026-03-01T00:00:00Z", "requests": [{"id": "ASKED1"}]}
-        Fake.files[send.REQUESTS] = json.dumps(asked).encode()
+        Fake.files["pedidos.json"] = json.dumps(asked).encode()
         self.assertEqual([ask("look")[-1][k] for k in ("tablet", "requests")], [told, asked])
         self.assertEqual(ask("update")[-1]["sent"], [])
         self.assertEqual(ask("remove", self.id)[-1]["koofr"], [])
@@ -142,6 +151,84 @@ class TestSend(ReaderCase):
                 file.write_bytes((bytes(range(251)) * (size // 251 + 1))[:size])
                 said.append(send.id_of(file))
         self.assertEqual(said, IDS)
+
+
+class TestDevices(KoofrCase):
+    """A tablet and a phone, each with its files."""
+
+    name, ask = asking.TestRequests.name, asking.TestRequests.ask
+
+    def setUp(self):
+        super().setUp()
+        self.turn = 0
+        with db.db_session() as conn:
+            conn.execute("UPDATE documents SET zotero_key = 'ATTACH01' WHERE id = ?", (self.doc,))
+            self.rows = {r["cited_author_name"]: dict(r) for r in conn.execute("SELECT * FROM citation_events WHERE citing_work_id = ?", (self.id,))}
+
+    def told(self, name, minute, *books, **more):
+        Fake.files[name] = json.dumps({"format": 1, "at": f"2026-03-01T10:{minute:02}:00Z", "books": [{"id": i, "title": i, "attachment": "", "size": 1, "made": made} for i, made in books], **more}).encode()
+
+    def asked(self, name, minute, *requests):
+        Fake.files[name] = json.dumps({"format": 1, "at": f"2026-03-01T10:{minute:02}:00Z", "requests": requests}).encode()
+
+    def apply(self):
+        said = tablet_requests.understood(self.look()["requests"])
+        with db.db_session() as conn:
+            done = tablet_requests.apply(conn, said)
+        with db.db_session() as conn:
+            return done, [(i["id"], i["state"]) for i in tablet_requests.status(conn, said)["items"]], sorted(send.bundle.answered(conn, self.id))
+
+    def books(self):
+        said = self.look()["tablet"]
+        return said["at"][14:16], {b["id"]: b["made"] for b in said["books"]}
+
+    def test_the_books_of_all_are_told_as_one(self):
+        self.told("tablet.json", 1, ("a", "2026-01"), ("gone", "2026-01"))
+        self.assertEqual(self.books(), ("01", {"a": "2026-01", "gone": "2026-01"}))
+        # A phone that is new, while the tablet did not change its version yet.
+        self.told("tablet-0000000f.json", 2, ("a", "2026-02"), ("b", "2026-02"), moved=False)
+        self.assertEqual(self.books(), ("02", {"a": "2026-01", "gone": "2026-01", "b": "2026-02"}))
+        # The tablet says it in its own file, and what it had said before does not count any more.
+        self.told("tablet-0000000a.json", 3, ("a", "2026-03"), moved=True)
+        self.assertEqual(self.books(), ("03", {"a": "2026-02", "b": "2026-02"}))
+        Fake.files["tablet-notes.json"] = b"something of the user"
+        self.assertEqual(self.books()[0], "03")
+
+    def test_what_is_asked_in_each_arrives_and_is_answered(self):
+        first, second, third = self.ask("confirm", "Ana Prado"), self.ask("reject", "Bento Lima"), self.ask("confirm", "Carla Nunes")
+        self.asked("pedidos.json", 1, first)  # what the tablet wrote before
+        self.asked("pedidos-0000000a.json", 2, first, second)
+        self.asked("pedidos-0000000f.json", 3, third)
+        self.assertEqual(self.apply(), (3, [], [first["id"], second["id"], third["id"]]))
+        self.assertEqual((self.cited("Ana Prado")["review"], "Bento Lima" in self.names(), self.cited("Carla Nunes")["review"]), ("confirmed", False, "confirmed"))
+        # The package answers all, so each device forgets its own; the old file, which nobody writes any more, asks for nothing.
+        self.asked("pedidos-0000000a.json", 4)
+        self.asked("pedidos-0000000f.json", 5)
+        self.assertEqual(self.apply()[:2], (0, []))
+
+    def test_what_was_taken_back_in_one_is_not_asked_by_a_copy_of_it(self):
+        first = self.ask("reject", "Ana Prado")
+        self.asked("pedidos-0000000a.json", 2, {**first, "withdrawn": True})
+        for name, minute in (("pedidos.json", 1), ("pedidos-0000000f.json", 3)):  # also a newer one, of a phone where a safety copy was put
+            self.asked(name, minute, first)
+        self.assertEqual(self.apply()[:2], (0, []))
+        self.assertIn("Ana Prado", self.names())
+
+    def test_two_that_do_not_agree_wait_for_the_user(self):
+        confirm, reject = self.ask("confirm", "Ana Prado"), self.ask("reject", "Ana Prado")
+        others = {c["id"]: c["review"] for c in self.work()["citations"] if c["cited_author_name"] != "Ana Prado"}
+        self.asked("pedidos-0000000f.json", 1, reject)
+        self.asked("pedidos-0000000a.json", 2, confirm)
+        self.assertEqual(self.apply(), (1, [(reject["id"], "choose")], [confirm["id"]]))
+        self.assertEqual(self.cited("Ana Prado")["review"], "confirmed")
+        self.assertEqual({c["id"]: c["review"] for c in self.work()["citations"] if c["cited_author_name"] != "Ana Prado"}, others)
+
+    def test_two_that_agree_are_done_once(self):
+        both = [self.ask("confirm", "Ana Prado"), self.ask("confirm", "Ana Prado")]
+        for name, request in zip(("pedidos-0000000a.json", "pedidos-0000000f.json"), both):
+            self.asked(name, 1, request)
+        self.assertEqual(self.apply(), (1, [], [r["id"] for r in both]))
+        self.assertEqual([c["review"] for c in self.work()["citations"]].count("confirmed"), 1)
 
 
 IDS = ["d510b2e76b2c8f2b25240d57", "1c65ab76e0c7c3d4bce97f0a", "0a4e44d8ef0e36c82b71a860"]

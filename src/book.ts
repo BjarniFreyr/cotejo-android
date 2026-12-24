@@ -65,7 +65,7 @@ export async function openBook(file: Blob): Promise<Book> {
   try {
     data = JSON.parse(await new Response(file.stream().pipeThrough(new DecompressionStream('gzip'))).text());
   } catch {
-    throw new Error('Não consegui abrir o pacote. Copie-o de novo para o tablet e adicione-o outra vez.');
+    throw new Error('Não consegui abrir o pacote. Copie-o de novo para o aparelho e adicione-o outra vez.');
   }
   if (![1, 2, 3].includes(data.format)) throw new Error('Este pacote é de outra versão. Atualize o leitor ou gere o pacote de novo no computador.');
   const notes = new Map<number, Note[]>();

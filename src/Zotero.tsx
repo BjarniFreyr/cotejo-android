@@ -33,7 +33,7 @@ export function Stuck({ change: c, title }: { change: Change; title?: string }) 
   const [box, confirm] = useConfirm();
   const drop = async () => {
     if (await confirm(c.was ? { title: 'Deixar o destaque como está no Zotero?', said: ['O que você mudou nele aqui se perde.'], yes: 'Deixar como está lá', danger: true }
-      : { title: 'Excluir este destaque?', said: ['Ele só existe neste tablet.'], yes: 'Excluir', danger: true })) go('drop');
+      : { title: 'Excluir este destaque?', said: ['Ele só existe neste aparelho.'], yes: 'Excluir', danger: true })) go('drop');
   };
   const theirs = c.theirs ?? null;
   const units = c.now && theirs ? merge(c.was ?? theirs, c.now, theirs)[1].map((u) => UNITS[u]) : [];
@@ -108,7 +108,7 @@ export function Zotero({ book }: { book?: string }) {
 
   const leave = async () => {
     const left = waiting.length === 1 ? '1 mudança ainda não foi enviada, e espera aqui até você conectar de novo.' : `${waiting.length} mudanças ainda não foram enviadas, e esperam aqui até você conectar de novo.`;
-    if (await confirm({ title: 'Desconectar a conta?', said: ['A chave é apagada deste tablet. Os destaques ficam.', ...(waiting.length ? [left] : [])], yes: 'Desconectar', danger: true })) run(() => setSetting('account', undefined));
+    if (await confirm({ title: 'Desconectar a conta?', said: ['A chave é apagada deste aparelho. Os destaques ficam.', ...(waiting.length ? [left] : [])], yes: 'Desconectar', danger: true })) run(() => setSetting('account', undefined));
   };
 
   return (
@@ -116,7 +116,7 @@ export function Zotero({ book }: { book?: string }) {
       <h2 className="title">Zotero</h2>
       {!account ? (
         <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); run(async () => { await connect(typed); setTyped(''); sync(true).catch(() => {}); }); }}>
-          <p>Conecte a sua conta do zotero.org para trazer os destaques de lá e enviar os daqui. Crie uma chave em <b className="select-text">zotero.org/settings/keys/new</b>, com permissão para ler e gravar na biblioteca e para ler as notas, onde estão as cores e os memos dos códigos. Ela fica só neste tablet.</p>
+          <p>Conecte a sua conta do zotero.org para trazer os destaques de lá e enviar os daqui. Crie uma chave em <b className="select-text">zotero.org/settings/keys/new</b>, com permissão para ler e gravar na biblioteca e para ler as notas, onde estão as cores e os memos dos códigos. Ela fica só neste aparelho.</p>
           <div className="flex gap-2">
             <input className="field !text-base flex-1 min-w-0" type="password" autoComplete="off" aria-label="Chave do Zotero" placeholder="Chave do Zotero" value={typed} onChange={(e) => setTyped(e.target.value)} />
             <button className="btn btn-primary" disabled={busy || !typed.trim()}>{busy ? 'Conectando…' : 'Conectar'}</button>
@@ -140,7 +140,7 @@ export function Zotero({ book }: { book?: string }) {
           {hidden && <p>As cores e os memos dos códigos não vieram: esta chave não lê notas. Em <b className="select-text">zotero.org/settings/keys</b>, edite a chave, marque “Allow notes access” e sincronize de novo aqui.</p>}
           {missing.length > 0 && <p>{names(missing)}: o PDF não está na biblioteca desta conta. Se é a conta certa, sincronize o Zotero do computador.</p>}
           {old.length > 0 && <p>{names(old)}: o pacote é antigo e não diz onde o livro está no Zotero. Gere-o de novo no computador e adicione-o aqui; seus destaques ficam.</p>}
-          {outside.length > 0 && <p>{names(outside)}: não veio do Zotero, e os destaques ficam só neste tablet.</p>}
+          {outside.length > 0 && <p>{names(outside)}: não veio do Zotero, e os destaques ficam só neste aparelho.</p>}
         </>
       )}
       {problem && <p className="error" role="alert">{problem}</p>}

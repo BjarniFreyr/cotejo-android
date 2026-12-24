@@ -115,7 +115,7 @@ test('what Zotero refuses is said, with the reason, and a key that only reads se
   await b.until('it to go back', async () => (await marks(YELLOW)) === 1);
   zotero.answer = real;
   await press('Desconectar');
-  expect(await agree()).toContain('A chave é apagada deste tablet');
+  expect(await agree()).toContain('A chave é apagada deste aparelho');
   zotero.writes = false;
   await b.until('the form', () => b.run('!!document.querySelector("[aria-label^=Chave]")'));
   await connectTo(false);

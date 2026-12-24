@@ -17,6 +17,8 @@ const nothing = () => ({
   told: { times: 0, books: [] as { id: string; title: string; attachment: string; size: number; made: string }[] },
   /** What the user said there of the citations, the same way. */
   requests: { times: 0, all: [] as Request[] },
+  /** What each device wrote, by the name of the file. */
+  written: {} as Record<string, { books?: unknown[]; requests?: Request[]; moved?: boolean }>,
   /** Does something in the middle: gives false for the answer to be lost, or a number to answer with that error. */
   before: (() => {}) as (name: string, range?: string) => boolean | number | void,
 });
@@ -44,11 +46,12 @@ export async function start() {
     if (url.pathname === '/api/v2.1/mounts') return answer(200, JSON.stringify({ mounts: [{ id: 'other', isPrimary: false }, { id: 'm-1', isPrimary: true }] }));
     if (request.method === 'POST') {
       const { filename, overwrite, autorename } = Object.fromEntries(url.searchParams);
-      if (url.pathname !== '/content/api/v2.1/mounts/m-1/files/put' || !['tablet.json', 'pedidos.json'].includes(filename) || overwrite !== 'true' || autorename !== 'false') return answer(400);
+      if (url.pathname !== '/content/api/v2.1/mounts/m-1/files/put' || !/^(tablet|pedidos)-[0-9a-f]{8}\.json$/.test(filename) || overwrite !== 'true' || autorename !== 'false') return answer(400);
       const { postData } = request.postData ? request : await b.send('Network.getRequestPostData', { requestId: networkId });
       const said = JSON.parse(/\{.*\}/s.exec(postData)![0]);
       if (said.format !== 1 || !/^\d{4}-.*T[\d:]+Z$/.test(said.at)) return answer(400);
-      if (filename === 'tablet.json') koofr.told = { times: koofr.told.times + 1, books: said.books };
+      koofr.written[filename] = said;
+      if (filename.startsWith('tablet')) koofr.told = { times: koofr.told.times + 1, books: said.books };
       else koofr.requests = { times: koofr.requests.times + 1, all: said.requests };
       return answer(200, '{}');
     }

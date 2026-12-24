@@ -1,7 +1,7 @@
-// The books that wait in the user's Koofr. The computer leaves them there (`pack/send.py`). All that is written from here is which books the tablet has,
-// and what the user said of the citations.
+// The books that wait in the user's Koofr. The computer leaves them there (`pack/send.py`). All that is written from here is which books this device has,
+// and what the user said of the citations: each device in files of its own, which the computer puts together.
 import { useSyncExternalStore } from 'react';
-import { Shelved, allRequests, leaving, setSetting, setting } from './store';
+import { Shelved, allRequests, deviceHere, leaving, setSetting, setting } from './store';
 
 const API = 'https://app.koofr.net'; // with that of Zotero, the only addresses the page may reach: see the CSP in index.html
 const FOLDER = '/Leitor do Stacks';
@@ -72,9 +72,10 @@ export async function waiting(k: Koofr): Promise<Waiting[]> {
  */
 export async function tell(k: Koofr, books: Shelved[], always: boolean) {
   const here = books.map((b) => ({ id: b.id, title: b.title, attachment: b.attachment ?? '', size: b.pdfSize, made: b.packSize ? b.made ?? '' : '' })).sort((a, b) => (a.id < b.id ? -1 : 1));
-  const said = `${k.user} ${JSON.stringify(here)}`;
+  const { id, moved } = await deviceHere();
+  const said = `${id} ${k.user} ${JSON.stringify(here)}`;
   if (!always && await setting('told') === said) return;
-  await put(k, 'tablet.json', { books: here });
+  await put(k, `tablet-${id}.json`, { books: here, moved });
   await setSetting('told', said);
 }
 
@@ -127,12 +128,13 @@ export async function sendRequests(): Promise<void> {
     const k = await account();
     if (!k) return say('off');
     const last = await setting('asked');
-    const now = async () => `${k.user} ${JSON.stringify((await allRequests()).map((r) => [r.id, !!r.withdrawn]).sort())}`;
+    const { id } = await deviceHere();
+    const now = async () => `${id} ${k.user} ${JSON.stringify((await allRequests()).map((r) => [r.id, !!r.withdrawn]).sort())}`;
     const these = await now();
     if (last === these || (!last && these.endsWith('[]'))) return say('sent');
     say('waiting');
     try {
-      await put(k, 'pedidos.json', { requests: await leaving() });
+      await put(k, `pedidos-${id}.json`, { requests: await leaving() });
       await setSetting('asked', these);
       if (await now() === these) say('sent'); else sendSoon();
     } catch (e) {

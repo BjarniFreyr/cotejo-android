@@ -14,7 +14,7 @@ import { Shelved, allBooks, allChanges, allRequests, complete, dropFile, fileOf,
 
 const mb = (bytes: number) => (bytes < 2 ** 30 ? `${(bytes / 2 ** 20).toFixed(1).replace('.', ',')} MB` : `${(bytes / 2 ** 30).toFixed(1).replace('.', ',')} GB`);
 const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
-export const said = (e: unknown) => (e instanceof DOMException && e.name === 'QuotaExceededError' ? 'não há espaço no tablet' : e instanceof Error ? e.message : String(e));
+export const said = (e: unknown) => (e instanceof DOMException && e.name === 'QuotaExceededError' ? 'não há espaço no aparelho' : e instanceof Error ? e.message : String(e));
 
 interface Pack { file: File; title: string; authors: string; year: number; pages: number; epub: boolean; pdfSize: number; attachment?: string; made?: string; answered?: string[] }
 
@@ -22,7 +22,7 @@ interface Pack { file: File; title: string; authors: string; year: number; pages
 const refused = (old: Shelved | undefined, pack: Pack | null) =>
   !pack || old?.attachment === undefined ? '' : pack.attachment === undefined ? `O pacote de “${pack.title}” é mais antigo que o que já está aqui. Gere-o de novo no computador.`
     // Its highlights went to one library, and would seem to be lost in another.
-    : old.attachment && old.attachment !== pack.attachment ? `“${pack.title}” está ligado a outro ${pack.epub ? 'EPUB' : 'PDF'} do Zotero, talvez de outra biblioteca. Se quiser mesmo trocar, exclua o livro do tablet antes.` : '';
+    : old.attachment && old.attachment !== pack.attachment ? `“${pack.title}” está ligado a outro ${pack.epub ? 'EPUB' : 'PDF'} do Zotero, talvez de outra biblioteca. Se quiser mesmo trocar, exclua o livro do aparelho antes.` : '';
 
 async function packOf(file: File): Promise<Pack> {
   const book = await openBook(file);
@@ -231,7 +231,7 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
     const unsent = waiting + stuck;
     const kept = unsent ? `${many(unsent, 'mudança ainda não foi para o Zotero. Ela continua guardada, mas só vai', 'mudanças ainda não foram para o Zotero. Elas continuam guardadas, mas só vão')} se você adicionar o livro de novo.`
       : made ? `${many(made, 'destaque feito aqui continua guardado, e volta', 'destaques feitos aqui continuam guardados, e voltam')} se você adicionar o livro de novo.` : '';
-    if (await confirm({ title: `Excluir “${b.title}” do tablet?`, said: [`Isto libera ${mb(sizeOf(b))}. No Zotero e no Stacks, nada muda.`, ...(kept ? [kept] : [])], yes: 'Excluir do tablet', danger: true })) run('Excluindo…', async () => { await removeBook(b.id); return []; });
+    if (await confirm({ title: `Excluir “${b.title}” do aparelho?`, said: [`Isto libera ${mb(sizeOf(b))}. No Zotero e no Stacks, nada muda.`, ...(kept ? [kept] : [])], yes: 'Excluir do aparelho', danger: true })) run('Excluindo…', async () => { await removeBook(b.id); return []; });
   };
   const copy = () => run('Preparando a cópia…', async () => {
     const file = await safetyCopy();
@@ -239,7 +239,7 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
     Object.assign(document.createElement('a'), { href: url, download: file.name }).click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     await setSetting('copied', new Date().toISOString());
-    return [`A cópia foi para os downloads do tablet: ${file.name}`];
+    return [`A cópia foi para os downloads do aparelho: ${file.name}`];
   });
 
   const news = useMemo(() => new Set(newer(inKoofr ?? [], shelf?.books ?? []).filter((w) => !w.whole).map((w) => w.id)), [inKoofr, shelf]);
@@ -252,7 +252,7 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
       <header className="flex flex-wrap items-center gap-2">
         <h1 className="title !text-xl">Biblioteca</h1>
         <span className="flex-1 min-w-32 pl-2"><Connection /></span>
-        {offer && <button className="btn" onClick={() => { offer.prompt(); setOffer(null); }}>Instalar no tablet</button>}
+        {offer && <button className="btn" onClick={() => { offer.prompt(); setOffer(null); }}>Instalar no aparelho</button>}
         <label className={`btn btn-primary cursor-pointer ${busy ? 'opacity-50 pointer-events-none' : ''}`}>Adicionar livros
           <input type="file" multiple className="sr-only" disabled={!!busy} onChange={(e) => { choose([...e.target.files!]); e.target.value = ''; }} />
         </label>
@@ -260,7 +260,7 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
       {update && <p className="card p-3 flex items-center gap-3 text-sm"><span className="flex-1">Há uma versão nova do leitor. Seus livros e destaques ficam como estão.</span><button className="btn" disabled={!!busy} onClick={update}>Atualizar</button></p>}
       {busy && <p className="card p-3 text-sm" role="status">{busy} Não feche o leitor.</p>}
       {said_.map((s, i) => <p key={i} className="card p-3 text-sm break-words" role="alert">{s}</p>)}
-      {shelf && !shelf.books.length && !busy && <p className="text-muted">Escolha o PDF ou EPUB e o pacote <b>.stacks</b> de cada livro; pode ser vários de uma vez. Eles são copiados para o leitor, e não saem do tablet. Sem o pacote, um PDF abre sem as citações, e não há como destacar.</p>}
+      {shelf && !shelf.books.length && !busy && <p className="text-muted">Escolha o PDF ou EPUB e o pacote <b>.stacks</b> de cada livro; pode ser vários de uma vez. Eles são copiados para o leitor, e não saem do aparelho. Sem o pacote, um PDF abre sem as citações, e não há como destacar.</p>}
       {crowded && (
         <div className="flex flex-wrap gap-2" role="search" data-said={asked.said}>
           <div className="flex-1 min-w-60"><Field key={asked.turn} name="Buscar por título ou autor" value={asked.said} onSay={(said) => setAsked((a) => ({ ...a, said }))} /></div>
@@ -277,7 +277,7 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
       {shelf && shelf.total > 0 && (
         <section className="card p-3 flex flex-wrap items-center gap-3 text-sm">
           <p className="flex-1 min-w-60">
-            <b>Cópia de segurança dos destaques e das correções.</b> O que ainda não foi para o Zotero ou para o Stacks só existe neste tablet. {shelf.copied ? `Última cópia em ${new Date(shelf.copied).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}; ${shelf.since ? `${many(shelf.since, 'mudança', 'mudanças')} desde então` : 'nada mudou desde então'}.` : 'Você ainda não fez nenhuma.'}
+            <b>Cópia de segurança dos destaques e das correções.</b> O que ainda não foi para o Zotero ou para o Stacks só existe neste aparelho. {shelf.copied ? `Última cópia em ${new Date(shelf.copied).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}; ${shelf.since ? `${many(shelf.since, 'mudança', 'mudanças')} desde então` : 'nada mudou desde então'}.` : 'Você ainda não fez nenhuma.'}
             <span className="block text-muted">Para recuperar, adicione o arquivo da cópia como se fosse um livro.</span>
           </p>
           <button className="btn" disabled={!!busy} onClick={copy}>Fazer uma cópia</button>
@@ -286,7 +286,7 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
       {shelf && (
         <footer className="text-xs text-muted space-y-1">
           <p>{mb(shelf.used)} usados; {mb(shelf.free)} disponíveis para o leitor.</p>
-          {shelf.books.length > 0 && !shelf.safe && <p>O Android pode apagar os livros e os destaques se faltar espaço. Instale o leitor no tablet para que isso não aconteça.</p>}
+          {shelf.books.length > 0 && !shelf.safe && <p>O Android pode apagar os livros e os destaques se faltar espaço. Instale o leitor no aparelho para que isso não aconteça.</p>}
           <p>{navigator.serviceWorker?.controller ? 'Pronto para abrir sem internet' : 'Ainda não abre sem internet: espere um pouco, com internet'} · versão {document.documentElement.dataset.version}</p>
         </footer>
       )}

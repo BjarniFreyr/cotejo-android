@@ -37,14 +37,14 @@ export function Downloads({ books, there, onThere, busy, mb, onDownload }: { boo
   const found = newer(there ?? [], books);
   const size = (w: Wanted) => w.package.size + (w.whole ? w.pdf.size : 0);
   const leave = async () => {
-    if (await confirm({ title: 'Sair do Koofr?', said: ['A senha é apagada deste tablet. Os livros ficam.'], yes: 'Sair do Koofr', danger: true })) run(async () => { await setSetting('koofr', undefined); await sendRequests(); setWho(null); onThere(null); });
+    if (await confirm({ title: 'Sair do Koofr?', said: ['A senha é apagada deste aparelho. Os livros ficam.'], yes: 'Sair do Koofr', danger: true })) run(async () => { await setSetting('koofr', undefined); await sendRequests(); setWho(null); onThere(null); });
   };
   return (
     <section className="card p-3 space-y-3 text-sm" aria-label="Koofr">
       <h2 className="title">Livros no Koofr</h2>
       {!who ? (
         <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); run(async () => { const now = await connect(typed.user, typed.password); setTyped({ user: '', password: '' }); setWho(now); await look(now); }); }}>
-          <p>Baixe sem cabo os livros que o computador enviou. O computador fica sabendo quais livros estão aqui, e recebe as suas correções de citações. Crie uma senha de aplicativo só para o tablet em <b className="select-text">app.koofr.net/app/admin/preferences/password</b>; não use a senha da sua conta. Ela fica só neste tablet.</p>
+          <p>Baixe sem cabo os livros que o computador enviou. O computador fica sabendo quais livros estão aqui, e recebe as suas correções de citações. Crie uma senha de aplicativo só para este aparelho em <b className="select-text">app.koofr.net/app/admin/preferences/password</b>; não use a senha da sua conta. Ela fica só neste aparelho.</p>
           <div className="flex flex-wrap gap-2">
             <input className="field !text-base flex-1 min-w-56" type="email" autoComplete="off" aria-label="E-mail do Koofr" placeholder="E-mail do Koofr" value={typed.user} onChange={(e) => setTyped({ ...typed, user: e.target.value })} />
             <input className="field !text-base flex-1 min-w-56" type="password" autoComplete="off" aria-label="Senha de aplicativo do Koofr" placeholder="Senha de aplicativo" value={typed.password} onChange={(e) => setTyped({ ...typed, password: e.target.value })} />
@@ -53,7 +53,7 @@ export function Downloads({ books, there, onThere, busy, mb, onDownload }: { boo
         </form>
       ) : (
         <>
-          {there && !found.length && <p>{there.length ? 'Tudo o que está no Koofr já está neste tablet.' : 'O computador ainda não enviou nenhum livro.'}</p>}
+          {there && !found.length && <p>{there.length ? 'Tudo o que está no Koofr já está neste aparelho.' : 'O computador ainda não enviou nenhum livro.'}</p>}
           {found.length > 0 && (
             <ul className="space-y-2">
               {found.map((w) => (

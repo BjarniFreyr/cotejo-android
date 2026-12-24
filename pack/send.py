@@ -1,7 +1,8 @@
 """Deixa livros no Koofr, para o tablet baixar: `bun run send` lista as obras, `bun run send 4 7` envia, `bun run send atualizar` envia de novo o que mudou, `bun run send tirar 4` apaga de lá.
 
 What the tablet reads is `livros.json`, which says what there is. It is written last, so that it never names what did not arrive.
-The tablet writes `tablet.json`, which says what it has, and `pedidos.json`, what the user said there of the citations.
+Each device of the user, a tablet or a phone, writes `tablet-<number>.json`, which says what it has, and `pedidos-<number>.json`, what the user said
+there of the citations. Before there could be two, it was `tablet.json` and `pedidos.json`, which are still read. Stacks is given all of them as one.
 What the list calls `pdf` is the file of the book, which may be an EPUB: then the package has a `FORMAT` that an old reader refuses.
 
 Stacks runs this too, with `--program` first: see `program`.
@@ -10,6 +11,7 @@ Stacks runs this too, with `--program` first: see `program`.
 import hashlib
 import http.client
 import json
+import re
 import sys
 from io import BytesIO
 from pathlib import Path
@@ -21,7 +23,7 @@ from app import db
 import bundle
 import koofr
 
-INDEX, TABLET, REQUESTS = "livros.json", "tablet.json", "pedidos.json"
+INDEX, TABLET, REQUESTS = "livros.json", "tablet", "pedidos"
 FORMAT = 1  # raise it, and what `koofr.ts` accepts, when the reader could no longer understand the list
 EDGE = 1 << 20
 
@@ -42,6 +44,26 @@ def _content(data: Dict[str, Any]) -> str:
     return hashlib.sha256(json.dumps({**data, "made": "", "library": bool(data["library"])}, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
 
 
+def _devices(said: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """What the devices have, as if they were one. Of a book that is in two, the older package counts: one of them has yet to bring the newer."""
+    if any(s.get("moved") for s in said):  # who wrote the file that was for all has one of its own now, and does not change that one any more
+        said = [s for s in said if "moved" in s]
+    books: Dict[str, Dict[str, Any]] = {}
+    for b in (b for s in said for b in s["books"]):
+        if b["id"] not in books or b["made"] < books[b["id"]]["made"]:
+            books[b["id"]] = b
+    return {"format": FORMAT, "at": max(s["at"] for s in said), "books": list(books.values())} if said else None
+
+
+def _asked(said: List[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """What the user asked in all the devices. The same request may be in two files, and once taken back it is never asked again: that is what counts."""
+    requests: Dict[str, Dict[str, Any]] = {}
+    for r in (r for s in said for r in s["requests"]):
+        if r["id"] not in requests or r.get("withdrawn"):
+            requests[r["id"]] = r
+    return {"format": FORMAT, "at": max(s["at"] for s in said), "requests": list(requests.values())} if said else None
+
+
 class Shelf:
     """What is in Koofr for the tablet."""
 
@@ -53,13 +75,14 @@ class Shelf:
         if said["format"] != FORMAT:
             raise koofr.Problem("A lista de livros do Koofr é de outra versão deste programa.")
         # The user may have deleted some of them there.
-        self.tablet, self.requests = (self._told(name, there) for name in (TABLET, REQUESTS))
+        self.tablet, self.requests = _devices(self._told(TABLET, there)), _asked(self._told(REQUESTS, there))
         self.books: List[Dict[str, Any]] = [b for b in said["books"] if all(there.get(b[k]["name"]) == b[k]["size"] for k in ("pdf", "package"))]
 
-    def _told(self, name: str, there: Dict[str, int]) -> Optional[Dict[str, Any]]:
-        """What the tablet wrote, if it did."""
-        said = json.loads(self.koofr.part(name, 0, there[name])[0]) if there.get(name) else None
-        if said and said.get("format") != FORMAT:
+    def _told(self, kind: str, there: Dict[str, int]) -> List[Dict[str, Any]]:
+        """What each device wrote."""
+        names = sorted(name for name, size in there.items() if size and re.fullmatch(rf"{kind}(-[0-9a-f]{{8}})?\.json", name))
+        said = [json.loads(self.koofr.part(name, 0, there[name])[0]) for name in names]
+        if any(s.get("format") != FORMAT for s in said):
             raise koofr.Problem("O leitor do tablet é de outra versão. Atualize-o, ou este programa.")
         return said
 

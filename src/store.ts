@@ -206,10 +206,27 @@ export async function leaving(): Promise<Request[]> {
 /** What Stacks has dealt with is in the package, as it was left there, and is not asked any more. */
 export const forgetAnswered = (book: string, ids: string[] = []) => changeRequests(book, (old) => old.filter((r) => !ids.includes(r.id)));
 
-/** `reading` is the book that is open, `copied` when the last safety copy was made, `recent` the keys of the last codes used, `told` the last list of books that went to Koofr, `asked` the last requests, `theme` the paper that books are read on, and `order` that of the books in the library. */
-interface Settings { reading: string; copied: string; account: Account; codebook: Codebook; recent: string[]; koofr: Koofr; told: string; asked: string; theme: Theme; order: Order }
+/** `reading` is the book that is open, `copied` when the last safety copy was made, `recent` the keys of the last codes used, `told` the last list of books that went to Koofr, `asked` the last requests, `device` which one of the user's devices this is, `theme` the paper that books are read on, and `order` that of the books in the library. */
+interface Settings { reading: string; copied: string; account: Account; codebook: Codebook; recent: string[]; koofr: Koofr; told: string; asked: string; device: Device; theme: Theme; order: Order }
 export const setting = <K extends keyof Settings>(name: K) => read<Settings[K] | undefined>('settings', (s) => s.get(name));
 export const setSetting = <K extends keyof Settings>(name: K, value: Settings[K] | undefined) => write('settings', (s) => { if (value === undefined) s.delete(name); else s.put(value, name); });
+
+/** `moved` is that, before each device had files of its own in Koofr, this one wrote those that were for all. */
+export interface Device { id: string; moved: boolean }
+/** Which device this is, for the computer to tell them apart: a number drawn the first time, that says nothing of it. */
+export async function deviceHere(): Promise<Device> {
+  const change = (await database()).transaction('settings', 'readwrite', { durability: 'strict' }); // one alone, or two that ask at once would draw two
+  const end = ended(change);
+  const store = change.objectStore('settings');
+  let device = await got<Device | undefined>(store.get('device'));
+  if (!device) {
+    const id = [...crypto.getRandomValues(new Uint8Array(4))].map((b) => b.toString(16).padStart(2, '0')).join('');
+    device = { id, moved: await got(store.get('told')) !== undefined };
+    store.put(device, 'device');
+  }
+  await end;
+  return device;
+}
 
 // --------------------------------------------------------------------------- files
 
