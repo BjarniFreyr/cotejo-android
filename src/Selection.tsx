@@ -38,7 +38,7 @@ export interface Gesture {
 }
 
 /** A passage that was touched and can be changed: of a highlight, by its key, or of a citation. */
-export interface Selected { mark: string | null; range: Range }
+export interface Selected { mark: string | null; range: Range; /** Nothing else shows it on the page yet: it is of a citation that is being made. */ making?: boolean }
 
 /**
  * What scrolls is made of sheets, one under the other. In a PDF each is a page; in an EPUB, some paragraphs of one, as a page there is a whole
@@ -69,7 +69,7 @@ const same = (a: Range | null, b: Range) => !!a && a.flat().join() === b.flat().
  * Choosing a passage with a finger or a pen, and the bar that says what to do with it. A highlight or a citation that was touched has the same
  * handles, and no bar: what can be done with it is in the side panel. It is drawn over the pages, inside what scrolls.
  */
-export function Selection({ box, gesture, geometry, color, selected, onBegin, onMark, onAdjust, onCopy, translation }: {
+export function Selection({ box, gesture, geometry, color, selected, onBegin, onMark, onAdjust, onCopy, onCite, translation }: {
   box: RefObject<HTMLDivElement | null>;
   gesture: RefObject<Gesture | null>;
   geometry: Geometry;
@@ -81,6 +81,8 @@ export function Selection({ box, gesture, geometry, color, selected, onBegin, on
   onAdjust: (of: Selected, range: Range) => void;
   onMark: (range: Range, kind: Kind, color: string) => void;
   onCopy: (range: Range) => void;
+  /** To make a citation out of the passage. */
+  onCite: (range: Range) => void;
   /** What takes the place of the bar when the passage is to be translated. */
   translation: (range: Range, onClose: () => void) => ReactNode;
 }) {
@@ -325,7 +327,7 @@ export function Selection({ box, gesture, geometry, color, selected, onBegin, on
     <>
       {covers.map((style, i) => (chosen || adjusted
         ? <div key={i} data-chosen className="absolute pointer-events-none bg-(--choice) opacity-30" style={style} />
-        : selected!.mark && <div key={i} data-selected className="absolute pointer-events-none outline-2 outline-(--choice) rounded-[1px]" style={style} />))}
+        : (selected!.mark || selected!.making) && <div key={i} data-selected className="absolute pointer-events-none outline-2 outline-(--choice) rounded-[1px]" style={style} />))}
       <Handle edge="start" x={head.left - HANDLE} y={head.top + head.height} />
       <Handle edge="end" x={tail.left + tail.width} y={tail.top + tail.height} />
       {chosen && !moving && translating && (
@@ -336,20 +338,35 @@ export function Selection({ box, gesture, geometry, color, selected, onBegin, on
       )}
       {chosen && !moving && !translating && (
         <div ref={bar} data-bar role="toolbar" aria-label="Trecho escolhido" className="card absolute z-10 p-1.5 flex flex-wrap items-center gap-y-1 shadow-xl invisible" style={{ width: 'max-content', maxWidth: geometry.view.width - 16 }}>
-          {COLORS.map(([c, name]) => (
-            <button key={c} className="w-10 h-11 flex items-center justify-center" aria-label={`Destacar em ${name}`} onClick={() => mark('highlight', c)}>
-              <span className="w-7 h-7 rounded-full" style={{ background: c }} />
-            </button>
-          ))}
-          <button className="btn !text-sm h-11 ml-1.5" onClick={() => mark('underline', color)}><span className="border-b-[3px] pb-0.5" style={{ borderColor: color }}>Sublinhar</span></button>
-          <button className="btn !text-sm h-11 ml-1.5" onClick={() => { onCopy(chosen); setChosen(null); }}>Copiar</button>
-          <button className="btn !text-sm h-11 ml-1.5" onClick={() => setTranslating(true)}>Traduzir</button>
-          <button className="btn !text-sm h-11 ml-1.5" onClick={() => setChosen(null)}>Cancelar</button>
+          <div className="flex grow">
+            {COLORS.map(([c, name]) => (
+              <button key={c} className="grow min-w-10 h-11 flex items-center justify-center" aria-label={`Destacar em ${name}`} onClick={() => mark('highlight', c)}>
+                <span className="w-7 h-7 rounded-full" style={{ background: c }} />
+              </button>
+            ))}
+          </div>
+          {/* In words these would not fit in the width of a phone. On one they take the line under the colours, and share it. */}
+          <div className="flex grow">
+            <Tool name="Sublinhar" onClick={() => mark('underline', color)}><path d="M6 3v7a6 6 0 0 0 12 0V3" /><path d="M4 20.5h16" stroke={color} strokeWidth="3.5" /></Tool>
+            <Tool name="Criar citação" onClick={() => { onCite(chosen); setChosen(null); }}>
+              <path d="M9.5 5C6.5 6 4 8.5 4 12.5V17h5.5v-5.5H6.7M18.5 5c-3 1-5.5 3.5-5.5 7.5" /><path d="M18 12.5v8M14 16.5h8" />
+            </Tool>
+            <Tool name="Copiar" onClick={() => { onCopy(chosen); setChosen(null); }}><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a1 1 0 0 1-1-1V5a2 2 0 0 1 2-2h9a1 1 0 0 1 1 1v1" /></Tool>
+            <Tool name="Traduzir" onClick={() => setTranslating(true)}><path d="M2.5 5.5h11M8 3v2.5M11 5.5c-.8 3.5-4 7-8 8.5M5 8.5c1.2 2.5 3.5 4.5 6 5.5" /><path d="M12 21l4.5-10L21 21M13.6 17.5h5.8" /></Tool>
+            <Tool name="Cancelar" onClick={() => setChosen(null)}><path d="M6 6l12 12M18 6L6 18" /></Tool>
+          </div>
         </div>
       )}
     </>
   );
 }
+
+/** A button of the bar: a picture, with its name for who does not see it and for who rests a pen or a mouse over it. */
+const Tool = ({ name, onClick, children }: { name: string; onClick: () => void; children: ReactNode }) => (
+  <button className="grow min-w-11 h-11 flex items-center justify-center rounded hover:bg-raised" aria-label={name} title={name} onClick={onClick}>
+    <svg className="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>{children}</svg>
+  </button>
+);
 
 /** It hangs outside the passage, so that those of a single word are not one over the other. */
 function Handle({ edge, x, y }: { edge: 'start' | 'end'; x: number; y: number }) {

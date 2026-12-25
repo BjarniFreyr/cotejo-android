@@ -3,7 +3,7 @@ import type { Addresses } from './address';
 import { keyed } from './marks';
 import type { Picture } from './pictures';
 import type { Listed, Said } from './requests';
-import { boxesOf, highlightsAt, markerOf, onPage, whatIsAt, wordAt } from './text';
+import { Range, boxesOf, highlightsAt, markerOf, onPage, whatIsAt, wordAt } from './text';
 
 /** What `FORMAT` 2 has of a highlight and 1 did not: how it is in Zotero. One inside the PDF itself (`embedded`) cannot be changed, as Zotero would undo it. */
 interface InZotero { key: string; embedded: boolean; label: string; sort: string; position: string }
@@ -58,7 +58,7 @@ export interface Book extends Omit<Bundle, 'pages' | 'citations'> {
 export const isEpub = (book: Pick<Bundle, 'format'> | null) => book?.format === 3;
 
 /** What was touched: a note or some citations and, if there is one there, a highlight, by its key as it may change. */
-export interface Touched { citations: Said[]; note: Note | null; mark: string | null }
+export interface Touched { citations: Said[]; note: Note | null; mark: string | null; /** The passage of a citation that is being made, and then there is nothing else. */ making?: Range }
 
 export async function openBook(file: Blob): Promise<Book> {
   let data: Bundle;

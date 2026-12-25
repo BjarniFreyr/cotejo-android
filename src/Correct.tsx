@@ -1,18 +1,18 @@
 import { FormEvent, useMemo, useState } from 'react';
 import { useAsking } from './koofr';
 import { Cited, Listed, Option, Said, Wish, citedOf, isOpen, sameCited, searcher } from './requests';
-import { SOURCE_KINDS } from './types';
+import { Note, SOURCE_KINDS } from './types';
 
 const SOURCES: Record<Option['source'], string> = { acervo: 'no acervo', obra: 'já citada nesta obra', zotero: 'no seu Zotero' };
 const REVIEW = { '': '', confirmed: 'Confirmada no Cotejo.', corrected: 'Corrigida no Cotejo.', created: 'Criada por você no Cotejo.' };
-const DONE = { confirm: 'Você confirmou esta citação', reject: 'Você disse que não é citação', update: 'Você corrigiu a obra citada', resize: 'Você mudou o trecho' };
+const DONE = { create: 'Você criou esta citação', confirm: 'Você confirmou esta citação', reject: 'Você disse que não é citação', update: 'Você corrigiu a obra citada', resize: 'Você mudou o trecho' };
 const times = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
 
 /** What to do with a citation: it is right, it is of another work, or it is none. `same` is how many others are of the same work, as the program read it. */
 export function Correct({ citation: c, same, citations, library, onWish }: { citation: Said; same: number; citations: Said[]; library: Listed[]; onWish: (want: Wish | null, everywhere: boolean) => void }) {
   const [editing, setEditing] = useState(false);
-  if (!c.origins?.length) return <p className="text-xs text-muted">Para corrigir citações aqui, gere de novo o pacote deste livro no computador.</p>;
-  if (editing) return <Form citation={c} same={same} citations={citations} library={library} onCancel={() => setEditing(false)} onSave={(cited, everywhere) => { setEditing(false); onWish({ what: 'update', cited }, everywhere); }} />;
+  if (!c.made && !c.origins?.length) return <p className="text-xs text-muted">Para corrigir citações aqui, gere de novo o pacote deste livro no computador.</p>;
+  if (editing) return <Form name="Corrigir a obra citada" first={citedOf(c)} same={same} citations={citations} library={library} onCancel={() => setEditing(false)} onSave={(cited, everywhere) => { setEditing(false); onWish({ what: 'update', cited }, everywhere); }} />;
   const { request } = c;
   const many = request?.of.length ?? 0;
   return (
@@ -21,15 +21,30 @@ export function Correct({ citation: c, same, citations, library, onWish }: { cit
       <div className="flex flex-wrap gap-2 [&_.btn]:!py-2.5 [&_.btn]:!text-sm">
         {isOpen(c) && <button className="btn btn-primary" onClick={() => onWish({ what: 'confirm' }, false)}>Confirmar</button>}
         {!c.gone && <button className="btn" onClick={() => setEditing(true)}>Corrigir…</button>}
-        {!c.gone && <button className="btn btn-danger" onClick={() => onWish({ what: 'reject' }, false)}>Não é citação</button>}
-        {request && <button className="btn" onClick={() => onWish(null, many > 1)}>{many > 1 ? `Voltar atrás nas ${many}` : 'Voltar atrás'}</button>}
+        {!c.gone && <button className="btn btn-danger" onClick={() => onWish({ what: 'reject' }, false)}>{c.made ? 'Excluir' : 'Não é citação'}</button>}
+        {request && !c.made && <button className="btn" onClick={() => onWish(null, many > 1)}>{many > 1 ? `Voltar atrás nas ${many}` : 'Voltar atrás'}</button>}
       </div>
     </section>
   );
 }
 
-function Form({ citation, same, citations, library, onCancel, onSave }: { citation: Said; same: number; citations: Said[]; library: Listed[]; onCancel: () => void; onSave: (cited: Cited, everywhere: boolean) => void }) {
-  const first = citedOf(citation);
+const NOTHING: Cited = { author: '', title: '', year: 0, kind: 'work', key: '', work: null };
+/** Which work a passage cites, for a citation that the program did not find. */
+export function Create({ text, note, citations, library, onCancel, onSave }: { /** What the passage says. */ text: string; /** The one called from it, which often says the work. */ note: Note | null; citations: Said[]; library: Listed[]; onCancel: () => void; onSave: (cited: Cited) => void }) {
+  return (
+    <section className="space-y-3">
+      <h2 className="title">Nova citação</h2>
+      <div>
+        <p className="quote break-words line-clamp-4">{text}</p>
+        <p className="text-xs text-muted mt-1">Arraste as alças, na página, para mudar onde o trecho começa e termina.</p>
+      </div>
+      {note && <p className="text-sm leading-relaxed whitespace-pre-line break-words"><span className="block text-xs text-muted">Nota {note.number}</span>{note.text}</p>}
+      <Form name="Obra citada no trecho" first={NOTHING} same={0} citations={citations} library={library} onCancel={onCancel} onSave={onSave} />
+    </section>
+  );
+}
+
+function Form({ name, first, same, citations, library, onCancel, onSave }: { name: string; /** The work as it is now. */ first: Cited; same: number; citations: Said[]; library: Listed[]; onCancel: () => void; onSave: (cited: Cited, everywhere: boolean) => void }) {
   const [cited, setCited] = useState(first);
   const [everywhere, setEverywhere] = useState(false);
   const [q, setQ] = useState(`${first.author} ${first.title}`.trim());
@@ -40,7 +55,7 @@ function Form({ citation, same, citations, library, onCancel, onSave }: { citati
   const ready = !!cited.author.trim() && !!cited.title.trim() && !(sameCited(cited, first) && cited.key === first.key && cited.work === first.work);
   const save = (e: FormEvent) => { e.preventDefault(); if (ready) onSave({ ...cited, author: cited.author.trim(), title: cited.title.trim() }, everywhere); };
   return (
-    <form className="space-y-3 [&_.field]:!text-base [&_.btn]:!text-sm [&_.btn]:!py-2.5" aria-label="Corrigir a obra citada" onSubmit={save}>
+    <form className="space-y-3 [&_.field]:!text-base [&_.btn]:!text-sm [&_.btn]:!py-2.5" aria-label={name} onSubmit={save}>
       <div>
         <label className="label" htmlFor="procura">Procurar a obra citada</label>
         <div className="flex gap-2">

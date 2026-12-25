@@ -1,7 +1,8 @@
 // What the user says of a citation here is a request, which Cotejo carries out (`services/tablet_requests.py` there, which reads these shapes).
 // This has no page, database or network. A citation has at most two requests that count: one about the work it is of, or whether it is a citation,
-// and one about its passage. Neither depends on the other.
-import type { Citation, Origin, Place } from './types';
+// and one about its passage. Neither depends on the other. One that was made here has a single request, which says all there is of it.
+import type { Range } from './text';
+import type { Citation, Note, Origin, Place } from './types';
 
 /** Which work is cited. `key` is the one of Zotero, and `work` the number in Cotejo: either may be missing. */
 export interface Cited { author: string; title: string; year: number; kind: string; key: string; work: number | null }
@@ -10,16 +11,20 @@ export interface Name { origins: Origin[]; page: number; printed: string; cited:
 
 /** What a citation supports now: `was` is what the package had, by which Cotejo knows whether it changed there. */
 export interface Passage { start: Place; end: Place; text: string; was: string; /** The number of the page where it ends. */ printed: string }
-/** What the user wants of a citation. `cited` comes only with `update`, and `passage` with `resize`. */
-export interface Wish { what: 'confirm' | 'reject' | 'update' | 'resize'; cited?: Cited; passage?: Passage }
+/** What the user wants of a citation. `cited` comes only with `update`, and `passage` with `resize`; `create`, which goes through `make`, has both. */
+export interface Wish { what: 'confirm' | 'reject' | 'update' | 'resize' | 'create'; cited?: Cited; passage?: Passage }
+/** What there is to say of a citation that the user makes. */
+export interface Making { cited: Cited; passage: Passage }
 type Lane = 'work' | 'passage';
 const laneOf = ({ what }: Pick<Wish, 'what'>): Lane => (what === 'resize' ? 'passage' : 'work');
 export interface Request extends Wish {
   book: string; id: string; at: string;
   /** Which PDF it is, also if the book leaves the tablet. */
   about: { title: string; attachment: string; size: number };
-  /** The citations it is about: many when a cited work is corrected everywhere. */
+  /** The citations it is about: many when a cited work is corrected everywhere, and none with `create`. */
   of: Name[];
+  /** Only with `create`: which citation it is while no package has it. It stays the same when the citation changes, unlike the `id` of the request. */
+  made?: number;
   /** It may have reached the computer, so it cannot just vanish: it is `withdrawn`, and Cotejo undoes what it did. */
   sent?: boolean;
   withdrawn?: boolean;
@@ -47,12 +52,32 @@ export function namesOf(citations: Citation[]): Map<number, Name> {
 }
 
 /** A citation with what the user said of it. One that they say is none stays, `gone`, so that they can change their mind. */
-export interface Said extends Citation { request?: Request; resized?: Request; gone?: boolean }
+export interface Said extends Citation { request?: Request; resized?: Request; gone?: boolean; /** It was made here, and no package has it. */ made?: number }
 
-/** The citations with the requests over them, and how many of the requests are about none of these. */
-export function withRequests(citations: Citation[], names: Map<number, Name>, requests: Request[]): { citations: Said[]; lost: number } {
+/** The note called at the end of a passage, or inside it, which is the one of a citation made there: `create` of `corrections.py` has the same rule. */
+export const noteOf = (notes: Note[], [[from, a], [to, b]]: Range): Note | null => notes
+  .filter(({ marker_page: p, marker_start: at }) => p > 0 && (p > from || (p === from && at >= a)) && (p < to || (p === to && at <= b + 3)))
+  .reduce<Note | null>((last, n) => (!last || n.marker_page > last.marker_page || (n.marker_page === last.marker_page && n.marker_start > last.marker_start) ? n : last), null);
+
+/** The citations made here, as Cotejo will have them. */
+const madeHere = (requests: Request[], notes: Note[]): Said[] => requests.flatMap((request) => {
+  const { made, cited, passage, withdrawn } = request;
+  if (request.what !== 'create' || withdrawn || !made || !cited || !passage) return [];
+  const { start, end, text, printed } = passage;
+  const note = noteOf(notes, [start, end]);
+  return [{
+    id: made, made, request, review: 'created', confidence: 'high', explanation: '', resolved: 1, stance: 'cites', engagement_depth: 'undetermined', section_name: '', document_id: null,
+    cited_author_name: cited.author, cited_title: cited.title, cited_year: cited.year, cited_kind: cited.kind, cited_zotero_key: cited.key, cited_work_id: cited.work, cited_thinker_id: null,
+    start_page: start[0], start_pos: start[1], end_page: end[0], end_pos: end[1], page_num: end[0], printed_page: printed, quote_passage: text,
+    note_id: note?.id ?? null, note_text: note ? `[${note.number}] ${note.text}` : '',
+  }];
+});
+
+/** The citations with the requests over them and those made here, and how many of the requests are about none of these. */
+export function withRequests(citations: Citation[], names: Map<number, Name>, requests: Request[], notes: Note[] = []): { citations: Said[]; lost: number } {
+  const made = madeHere(requests, notes);
   const wanted = new Map(requests.filter((r) => !r.withdrawn).flatMap((r) => r.of.map((n) => [laneOf(r) + keyOf(n), r] as const)));
-  if (!wanted.size) return { citations, lost: 0 };
+  if (!wanted.size) return { citations: made.length ? [...citations, ...made] : citations, lost: 0 };
   const found = new Set<Request>();
   const said = citations.map((as): Said => {
     const name = names.get(as.id);
@@ -70,7 +95,7 @@ export function withRequests(citations: Citation[], names: Map<number, Name>, re
     const { author, title, year, kind, key, work } = request.cited;
     return { ...c, request, review: 'corrected', cited_author_name: author, cited_title: title, cited_year: year, cited_kind: kind, cited_zotero_key: key, cited_work_id: work };
   });
-  return { citations: said, lost: new Set(wanted.values()).size - found.size };
+  return { citations: [...said, ...made], lost: new Set(wanted.values()).size - found.size };
 }
 
 /** Who has not been looked at, also if its passage was changed meanwhile. */
@@ -93,6 +118,13 @@ export function wish(requests: Request[], about: About, of: Name[], want: Wish |
     if (left.length) { const { sent: _, ...rest } = r; next.push({ ...rest, id: newId(), of: left }); }
   }
   if (want) next.push({ ...about, id: newId(), at, ...want, of });
+  return next;
+}
+
+/** The requests of a book once this is what there is to say of a citation made here; null is that there is none. Cotejo undoes what may have reached it, and makes the citation again. */
+export function make(requests: Request[], about: About, made: number, want: Making | null, newId: () => string, at = new Date().toISOString()): Request[] {
+  const next = requests.flatMap((r) => (r.made !== made || r.withdrawn ? [r] : r.sent ? [{ ...r, withdrawn: true, at }] : []));
+  if (want) next.push({ ...about, id: newId(), at, what: 'create', cited: want.cited, passage: want.passage, made, of: [] });
   return next;
 }
 

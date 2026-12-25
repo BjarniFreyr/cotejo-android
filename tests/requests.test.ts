@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
-import { Listed, Name, Request, Wish, backTo, doubtful, isOpen, namesOf, searcher, wish, wishes, withRequests } from '../src/requests';
-import type { Citation } from '../src/types';
+import { Listed, Making, Name, Request, Wish, backTo, doubtful, isOpen, make as made, namesOf, noteOf, searcher, wish, wishes, withRequests } from '../src/requests';
+import type { Citation, Note } from '../src/types';
 
 let last = 0;
 const id = () => `R${++last}`;
@@ -52,6 +52,28 @@ test('what is said of the passage and what is said of the work leave each other 
   expect(over(wish([], about, name(1), { what: 'reject' }, id), [make(1, { review: 'corrected', quote_passage: 'Outro trecho' })])).toMatchObject({ citations: [{ gone: true }], lost: 0 });
   const before = wishes(both, name(1), 'passage');
   expect(over(backTo(wish(both, about, name(1), null, id, 'passage'), about, before, id)).citations[0].quote_passage).toBe('Outro trecho');
+});
+
+test('a citation made here is one more, and each change of it is a request in place of the last', () => {
+  const luz: Making = { cited: OTHER.cited!, passage: { start: [1, 4], end: [2, 9], text: 'Outro trecho', was: '', printed: '12' } };
+  const note = (id: number, marker_page: number, marker_start: number) => ({ id, number: String(id), text: 'Luz, A terra', marker_page, marker_start }) as Note;
+  const notes = [note(1, 1, 3), note(2, 1, 4), note(3, 2, 12), note(4, 2, 13), note(5, 0, 0)];
+  expect([noteOf(notes, [[1, 4], [2, 9]])?.id, noteOf(notes, [[1, 4], [1, 9]])?.id, noteOf(notes, [[3, 0], [3, 9]])]).toEqual([3, 2, null]);
+  let r = made(wish([], about, name(1), { what: 'confirm' }, id), about, -5, luz, id);
+  expect(r[1]).toMatchObject({ what: 'create', of: [], made: -5, ...luz });
+  const all = withRequests(ALL, names, r, notes);
+  expect([all.lost, all.citations.length, all.citations[0].review]).toEqual([0, 5, 'confirmed']);
+  expect(all.citations[4]).toMatchObject({ id: -5, made: -5, cited_title: 'A terra', cited_work_id: 7, quote_passage: 'Outro trecho', start_page: 1, end_pos: 9, page_num: 2, printed_page: '12', review: 'created', note_id: 3 });
+  expect([isOpen(all.citations[4]), doubtful(all.citations[4])]).toEqual([false, false]);
+  // While nobody may have it, it is only replaced; after that, what it was is taken back.
+  r = made(r, about, -5, { ...luz, cited: { ...luz.cited, title: 'O sal' } }, id);
+  expect(r.map((x) => [x.what, x.cited?.title])).toEqual([['confirm', undefined], ['create', 'O sal']]);
+  r = made(r.map((x) => ({ ...x, sent: true })), about, -5, luz, id);
+  expect(r.map((x) => [x.what, x.cited?.title, !!x.withdrawn])).toEqual([['confirm', undefined, false], ['create', 'O sal', true], ['create', 'A terra', false]]);
+  expect(over(r).citations.length).toBe(5);
+  expect(over(made(r, about, -5, null, id)).citations.length).toBe(4);
+  // What is said of the others leaves it alone.
+  expect(over(wish(r, about, name(1, 2), { what: 'reject' }, id)).citations.length).toBe(5);
 });
 
 test('undoing puts back what was wanted of each one', () => {

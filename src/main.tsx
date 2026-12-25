@@ -8,10 +8,10 @@ import { Catalogue, CodeBox, MarkViews, OnEdit, Opened as OpenedCode, reveal } f
 import { codesOf, isCode, keyOf, withCode, withoutCode } from './codes';
 import { Connection } from './Connection';
 import { Move, NO_CODES, applied, hasUnder, movedKey, movedState, movesOf } from './edits';
-import { Correct } from './Correct';
+import { Correct, Create } from './Correct';
 import { Coding, MarkCodes, Picker } from './Picker';
 import { sendSoon, startAsking } from './koofr';
-import { Before, Name, Request, Said, Wish, backTo, doubtful, namesOf, sameCited, wish, wishes, withRequests } from './requests';
+import { Before, Cited as CitedWork, Making, Name, Passage, Request, Said, Wish, backTo, citedOf, doubtful, make, namesOf, noteOf, sameCited, wish, wishes, withRequests } from './requests';
 import { Library, said } from './Library';
 import { Cited, CitedList, Kept, MarkList, SOME, Search, nothingAsked } from './Lists';
 import { COLORS, Kind, completed, findMark, lostFrom, newKey, newMark, onText, printedAt, rangeOfMark, statesOf, textOf, withChanges, withMoves, withZotero } from './marks';
@@ -112,10 +112,11 @@ const NO_PLACE = 'Não dá para destacar neste capítulo';
 const MAX_RECENT = 8;
 const MAX_PASSAGE = 6000; // characters: that of a citation in Cotejo
 /**
- * What was done, to be undone: to a highlight, to what was wanted of some citations, or to the codes themselves. Of this last, `back` is what does
+ * What was done, to be undone: to a highlight, to what was wanted of some citations, to one that was made here (`was` is how it was, or null if it
+ * was not there), or to the codes themselves. Of this last, `back` is what does
  * the contrary when Zotero already has it, and `past` the steps before it, with the codes as they were called then.
  */
-type Step = { key: string; before: Saved | null; after: Saved | null; what: string } | { of: Before } | { edits: string[]; back: Parameters<OnEdit>[2]; past: Step[] };
+type Step = { key: string; before: Saved | null; after: Saved | null; what: string } | { of: Before } | { made: number; was: Making | null } | { edits: string[]; back: Parameters<OnEdit>[2]; past: Step[] };
 /** What the panel shows: the lists of the book, each in its tab, or something else that a button of the bar opens. What is touched goes over any of them. */
 type Side = 'lists' | 'search' | 'zotero' | 'measures' | null;
 type Tab = 'cited' | 'marks' | /** Those same highlights, by their codes: it has no tab of its own. */ 'codes' | 'outline';
@@ -141,7 +142,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   const states = useMemo(() => statesOf(pages), [pages]);
   const [requests, setRequests] = useState(opened.requests);
   const names = useMemo(() => namesOf(opened.book?.citations ?? []), [opened]);
-  const { citations, lost } = useMemo(() => withRequests(opened.book?.citations ?? [], names, requests), [opened, names, requests]);
+  const { citations, lost } = useMemo(() => withRequests(opened.book?.citations ?? [], names, requests, opened.book?.notes), [opened, names, requests]);
   const book = useMemo(() => opened.book && { ...opened.book, contents: pages, citations }, [opened, pages, citations]);
   const tags = useMemo(() => [...new Set([...states.values()].flatMap((s) => s.tags))].filter(isCode).sort().join('\n'), [states]);
   const codes = useMemo(() => codesOf({ library: '', version: 0, at: '', hidden: false, ...applied(library.book ?? NO_CODES, library.edits) }, [...library.waiting, ...tags.split('\n')]), [library, tags]);
@@ -184,8 +185,12 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   /** What the search found and was gone to: it is marked on the page while the search is open. */
   const [found, setFound] = useState<Range | null>(null);
   const [touchedThen, setTouched] = useState<Touched | null>(null);
-  /** The citations are as they are now, and not as they were when they were touched. */
-  const touched = useMemo(() => touchedThen && { ...touchedThen, citations: touchedThen.citations.map((c) => citations.find((o) => o.id === c.id) ?? c) }, [touchedThen, citations]);
+  /** The citations are as they are now, and not as they were when they were touched. One made here may be gone. */
+  const touched = useMemo(() => {
+    if (!touchedThen) return null;
+    const now = touchedThen.citations.flatMap((c) => citations.find((o) => o.id === c.id) ?? (c.made ? [] : [c]));
+    return touchedThen.citations.length && !now.length && touchedThen.mark === null ? null : { ...touchedThen, citations: now };
+  }, [touchedThen, citations]);
   /** The doubtful citations being checked, one after the other, and which one it is. */
   const [queue, setQueue] = useState<{ ids: number[]; at: number } | null>(null);
   const drawn = useRef<{ page: number; ms: number }[]>([]);
@@ -342,6 +347,10 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
       ask((old) => backTo(old, about, last.of, newKey)).then((done) => { if (done) setPast((past) => past.filter((s) => s !== last)); });
       return;
     }
+    if ('made' in last) {
+      ask((old) => make(old, about, last.made, last.was, newKey)).then((done) => { if (done) setPast((past) => past.filter((s) => s !== last)); });
+      return;
+    }
     const { key, before, after } = last;
     const now = states.get(key);
     put(key, before && after && now ? merge(after, before, now)[0] : before);
@@ -362,7 +371,30 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   };
   /** The other citations of the same work, as the program read it, of which the user has said nothing. */
   const alike = (c: Said) => { const own = names.get(c.id); return own ? citations.filter((o) => o.id !== c.id && !o.request && names.has(o.id) && sameCited(names.get(o.id)!.cited, own.cited)) : []; };
+  /** What a passage says, as Cotejo takes it, or null if it cannot be that of a citation. */
+  const passageAt = (range: Range, was = ''): Passage | null => {
+    const text = textOf(pages, range);
+    if (!text || text.length > MAX_PASSAGE) { setNotice(text ? 'O trecho é grande demais' : 'O trecho está vazio'); return null; }
+    return { start: range[0], end: range[1], text, was, printed: printedAt(pages[range[1][0] - 1], range[1][1] - 1) };
+  };
+  /** Makes a citation, changes one that was made here, or takes it away. */
+  const makeOne = async (made: number, want: Making | null) => {
+    const old = requests.find((r) => r.made === made && !r.withdrawn);
+    if (!(await ask((all) => make(all, about, made, want, newKey)))) return;
+    const step: Step = { made, was: old ? { cited: old.cited!, passage: old.passage! } : null };
+    setPast((past) => [...past, step]);
+    if (!old || !want) { setTouched(null); setTold({ step, said: want ? 'Citação criada' : 'Citação excluída' }); }
+  };
+  /** Asks which work a passage cites. The panel stays with that until it is said or given up. */
+  const cite = (range: Range) => {
+    if (!passageAt(range)) return;
+    setTold(null);
+    tapped.current = null; // it was on the bar, and what has to be seen is the passage
+    setTouched({ citations: [], note: null, mark: null, making: range });
+    setQueue(null);
+  };
   const say = async (c: Said, want: Wish | null, everywhere: boolean) => {
+    if (c.made) { makeOne(c.made, want?.what === 'update' ? { cited: want.cited!, passage: c.request!.passage! } : null); return; }
     const these = [c, ...(everywhere ? alike(c) : [])];
     const of: Name[] = !want && c.request ? c.request.of : these.flatMap((o) => names.get(o.id) ?? []);
     const before = wishes(requests, of);
@@ -377,28 +409,35 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   };
   /** Puts the passage of a citation somewhere else; null is where it was in the package. It says nothing of the work, so the queue stays where it is. */
   const resize = async (c: Said, range: Range | null) => {
+    if (c.made) {
+      const passage = range && passageAt(range);
+      if (passage) makeOne(c.made, { cited: citedOf(c), passage });
+      return;
+    }
     const own = names.get(c.id);
     const as = opened.book!.citations.find((o) => o.id === c.id)!;
     if (!own) return;
     if (range?.flat().join() === passageOf(as)?.flat().join()) range = null;
-    const text = range && textOf(pages, range);
-    if (text !== null && (!text || text.length > MAX_PASSAGE)) { setNotice(text ? 'O trecho é grande demais' : 'O trecho está vazio'); return; }
-    const want: Wish | null = range && { what: 'resize', passage: { start: range[0], end: range[1], text: text!, was: as.quote_passage, printed: printedAt(pages[range[1][0] - 1], range[1][1] - 1) } };
+    const passage = range && passageAt(range, as.quote_passage);
+    if (range && !passage) return;
+    const want: Wish | null = passage && { what: 'resize', passage };
     const before = wishes(requests, [own], 'passage');
     if (await ask((old) => wish(old, about, [own], want, newKey, 'passage'))) setPast((past) => [...past, { of: before }]);
   };
   /** What has handles: the highlight that was touched or, without one, the only citation. */
   const selected = useMemo((): Selected | null => {
     if (!touched) return null;
+    if (touched.making) return { mark: null, range: touched.making, making: true };
     if (touched.mark) {
       const range = findMark(pages, touched.mark)?.embedded ? null : rangeOfMark(pages, touched.mark);
       return range && { mark: touched.mark, range };
     }
     const [c, other] = touched.citations;
-    const range = c && !other && !c.gone && names.has(c.id) ? passageOf(c) : null;
+    const range = c && !other && !c.gone && (c.made || names.has(c.id)) ? passageOf(c) : null;
     return range && { mark: null, range };
   }, [touched, pages, names]);
-  const adjust = ({ mark: key }: Selected, range: Range) => {
+  const adjust = ({ mark: key, making }: Selected, range: Range) => {
+    if (making) { if (passageAt(range)) setTouched((t) => (t?.making ? { ...t, making: range } : t)); return; }
     if (!key) { resize(touched!.citations[0], range); return; }
     const made = newMark(pages, range, 'highlight', color);
     if (!made) { setNotice(NO_PLACE); return; }
@@ -413,7 +452,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
     setTouched((t) => (t?.mark ? null : t));
   };
   const over: Over = (box, gesture, geometry) => book && (
-    <Selection box={box} gesture={gesture} geometry={geometry} color={color} selected={selected} onBegin={() => setTold(null)} onAdjust={adjust} onMark={mark}
+    <Selection box={box} gesture={gesture} geometry={geometry} color={color} selected={selected} onBegin={() => setTold(null)} onAdjust={adjust} onMark={mark} onCite={cite}
       onCopy={(range) => copy(textOf(pages, range)).then((done) => setNotice(done ? 'Trecho copiado' : 'Não consegui copiar o trecho'))}
       translation={(range, onClose) => <Translation key={range.flat().join()} pages={pages} range={range} epub={epub} onClose={onClose}
         onCopy={(text) => copy(text).then((done) => setNotice(done ? 'Tradução copiada' : 'Não consegui copiar a tradução'))} />} />
@@ -422,6 +461,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
   const had = useRef({ side, tab });
   const second = useRef(null) as NonNullable<ComponentProps<typeof Pages>['second']>;
   const twice = () => {
+    if (touched?.making) return true;
     setTouched(null);
     setQueue(null);
     setSide(had.current.side);
@@ -429,6 +469,7 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
     return !alone && !!had.current.side;
   };
   const touchedAt = (content: Page | null, x: number, y: number, scale: number) => {
+    if (touched?.making) return; // a slip of the finger must not lose what was written
     had.current = { side, tab };
     const t = content && touch(book!, content, x, y, 18 / scale);
     const to = content && !t ? linkAt(content, x, y) : null;
@@ -565,7 +606,9 @@ function Reader({ opened, onClose }: { opened: Opened; onClose: () => void }) {
               </div>
             )}
             <div key={listed} ref={list} className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4" onScroll={(e) => { if (panel !== 'detail') lists.current.scrolled[listed!] = e.currentTarget.scrollTop; }}>
-              {touched ? <Detail book={book!} touched={touched} changes={changes} coding={coding} writing={writing}
+              {touched?.making ? <Create text={textOf(pages, touched.making)} note={noteOf(book!.notes, touched.making)} citations={citations} library={book!.library ?? NONE} onCancel={() => setTouched(null)}
+                  onSave={(cited: CitedWork) => { const passage = passageAt(touched.making!); if (passage) makeOne(-Date.now(), { cited, passage }); }} />
+              : touched ? <Detail book={book!} touched={touched} changes={changes} coding={coding} writing={writing}
                   onMark={(key, what) => { change(key, what && { ...states.get(key)!, ...what }, what?.comment === undefined ? 'change' : 'comment'); if (what?.color) setColor(what.color); }}
                   same={touched.citations.length === 1 ? alike(touched.citations[0]).length : 0} onWish={say} onResize={resize}
                   queue={queue && { ...queue, of: queue.ids.length, onStep: (by) => check(queue.ids, queue.at + by) }}
@@ -681,10 +724,10 @@ function Detail({ book, touched: { citations, note, mark: markKey }, changes, co
           <p className="text-xs text-muted">Trecho</p>
           <p className="quote">{one.quote_passage}</p>
           {one.resized && <p className="text-sm mt-1" role="status">Você mudou este trecho. <span className="text-muted">O Cotejo ainda vai receber.</span></p>}
-          {passage && !one.gone && !!one.origins?.length && !mark && <p className="text-xs text-muted mt-1">Arraste as alças, na página, para mudar onde ele começa e termina.</p>}
+          {passage && !one.gone && (one.made || !!one.origins?.length) && !mark && <p className="text-xs text-muted mt-1">Arraste as alças, na página, para mudar onde ele começa e termina.</p>}
           <div className="flex flex-wrap gap-2 mt-2 [&_.btn]:!py-2 [&_.btn]:!text-sm">
             {passage && <button className="btn" onClick={() => onGo(...passage[0])}>Ver o trecho</button>}
-            {passage && !one.gone && !!one.origins?.length && mark && <button className="btn" onClick={() => { onChoose(one); onGo(...passage[0]); }}>Ajustar o trecho</button>}
+            {passage && !one.gone && (one.made || !!one.origins?.length) && mark && <button className="btn" onClick={() => { onChoose(one); onGo(...passage[0]); }}>Ajustar o trecho</button>}
             {one.resized && <button className="btn" onClick={() => onResize(one, null)}>Voltar ao trecho de antes</button>}
           </div>
         </section>

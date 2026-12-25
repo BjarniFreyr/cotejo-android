@@ -133,3 +133,33 @@ test('the passage of a citation is changed, and a highlight gets a code', async 
   expect(await b.run('document.querySelector("aside").innerText.includes("mar")')).toBe(true);
   fine();
 });
+
+test('a passage becomes a citation, also where no highlight can be made', async () => {
+  await read();
+  await press('Sumário');
+  await press('Notas');
+  await wait(400);
+  await b.drag(await where(3, 'Livro do mar'), [await where(3, 'Editora', true)], { hold: 600 });
+  const said = await copied();
+  await b.drag(await where(3, 'Livro do mar'), [await where(3, 'Editora', true)], { hold: 600 });
+  await press('Criar citação');
+  await b.until('the form', async () => (await text()).includes('Nova citação'));
+  expect(await quote()).toBe(said);
+  for (const [id, what] of [['autor', 'Eva Luz'], ['titulo', 'A terra']]) {
+    await b.run(`document.getElementById('${id}').focus()`);
+    await b.send('Input.insertText', { text: what });
+  }
+  await press('Salvar');
+  await b.until('the citation', async () => (await text()).includes('Citação criada'));
+  await press('Citações');
+  await press('No livro todo');
+  await press('Conferidas aqui');
+  await b.until('it in the list', async () => (await text()).includes('criada aqui'));
+  await press('Fechar');
+  await press(NAME);
+  await ready();
+  await press('No livro todo');
+  await press('Conferidas aqui');
+  await b.until('it is still there', async () => (await text()).includes('criada aqui'));
+  fine();
+});

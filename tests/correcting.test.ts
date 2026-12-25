@@ -95,10 +95,10 @@ test('the work cited is chosen from those of the computer, in one place or in al
   fine();
 });
 
-/** Takes a handle to the end of a word, or to its beginning. */
-async function pull(edge: 'start' | 'end', line: number, index: number, num = 1) {
+/** Takes a handle to the end of a word, or to its beginning. `by` is the word that it is at. */
+async function pull(edge: 'start' | 'end', line: number, index: number, num = 1, by: [line: number, index: number] = edge === 'end' ? [4, 2] : [4, 0]) {
   const from = await handle(edge);
-  const now = edge === 'end' ? await at(4, 2, num, 0.95) : await at(4, 0, num, 0.05);
+  const now = await at(...by, num, edge === 'end' ? 0.95 : 0.05);
   const to = await at(line, index, num, edge === 'end' ? 0.95 : 0.05);
   await b.drag(from, [{ x: from.x + to.x - now.x, y: from.y + to.y - now.y }]);
 }
@@ -205,6 +205,81 @@ test('requests go to Koofr, one taken back is said to be, and Cotejo answers in 
   expect(await panel()).not.toContain('feita aqui');
   await b.tap(await at(4, 1, 2)); // where the reading was
   await has('Confirmada no Cotejo.');
+  fine();
+});
+
+const field = (id: string) => b.run<string>(`document.getElementById('${id}')?.value ?? ''`);
+
+test('a passage becomes a citation, which changes and goes away like the others', async () => {
+  await start();
+  await open({});
+  await b.drag(await at(4, 0), [await at(4, 2, 1, 0.3)], { hold: 600 });
+  await press('Criar citação');
+  await has('Nova citação');
+  expect(await quote()).toBe('Here a sentence');
+  expect(await panel()).toContain('Someone, A Cited Work, 1901'); // the note called there
+  await type('procura', 'terra eva');
+  await has('no seu Zotero');
+  await press('Eva Luz; Rui Sá');
+  // Neither a touch on the text nor the handles lose what was said.
+  await b.tap(await at(9, 2));
+  await wait(500);
+  await pull('end', 5, 2);
+  expect(await quote()).toBe('Here a sentence has the number of its note. Line 5 is');
+  expect(await field('titulo')).toBe('A terra e o mar');
+  await b.shot('creating-form');
+  await press('Salvar');
+  await b.until('the citation', async () => (await text()).includes('Citação criada'));
+  await has('1 correção feita aqui.');
+  await b.shot('creating-done');
+  await b.tap(await at(5, 1));
+  await has('Você criou esta citação');
+  expect(await panel()).toContain('A terra e o mar, 2001');
+  // Its passage and its work change, a step each.
+  await pull('end', 5, 4, 1, [5, 2]);
+  await b.until('the passage', async () => (await quote()).endsWith('Line 5 is here only'));
+  await press('Corrigir…');
+  await type('titulo', 'O sal');
+  await press('Salvar');
+  await has('O sal, 2001');
+  await press('Desfazer a última');
+  await has('A terra e o mar, 2001');
+  expect(await quote()).toContain('here only');
+  await press('Fechar');
+  await library();
+  await enter();
+  await b.until('the request', () => koofr.requests.all.length === 1);
+  expect(koofr.requests.all[0]).toMatchObject({
+    what: 'create', of: [], made: expect.any(Number), about: { attachment: 'ATTACH22' }, cited: { author: 'Eva Luz', title: 'A terra e o mar', year: 2001, key: 'ZOTERO01' },
+    passage: { text: 'Here a sentence has the number of its note. Line 5 is here only', was: '', printed: '11', start: [1, expect.any(Number)] },
+  });
+  // It is there when the book opens again, and what may have reached the computer is taken back.
+  await reopen();
+  await b.tap(await at(5, 1));
+  await press('Excluir');
+  await b.until('it to go', async () => (await text()).includes('Citação excluída'));
+  await b.until('what was taken back', () => koofr.requests.all.length === 1 && !!koofr.requests.all[0].withdrawn, 20000);
+  await press('Desfazer a última');
+  await has('1 correção feita aqui.');
+  await b.tap(await at(5, 1));
+  await has('Você criou esta citação');
+  fine();
+});
+
+test('a citation that is being made may be given up, and leaves nothing', async () => {
+  await open({});
+  await b.drag(await at(9, 0), [await at(9, 3)], { hold: 600 });
+  await press('Criar citação');
+  await has('Nova citação');
+  expect(await b.run<boolean>('[...document.querySelectorAll("aside button")].find((e) => e.innerText === "Salvar").disabled')).toBe(true);
+  // Another passage takes the place of the first.
+  await b.drag(await at(7, 0), [await at(7, 1)], { hold: 600 });
+  await press('Criar citação');
+  await b.until('the other passage', async () => (await quote()) === 'Line 7');
+  await press('Cancelar');
+  await has('Nesta página');
+  expect(await b.run<number>('document.querySelectorAll("[data-edge], [data-selected]").length')).toBe(0);
+  expect(await panel()).not.toContain('feita aqui');
   fine();
 });
 

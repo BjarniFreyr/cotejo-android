@@ -42,6 +42,9 @@ async function oneLine(width: number) {
   return all.length;
 }
 
+/** The buttons of the bar of a passage, in the lines they are in. */
+const tools = () => b.run<{ name: string; top: number; left: number; right: number; height: number }[]>('[...document.querySelectorAll("[data-bar] button")].map((e) => { const { top, left, right, height } = e.getBoundingClientRect(); return { name: e.getAttribute("aria-label"), top, left, right, height }; })');
+
 afterEach(() => b.send('Emulation.setDeviceMetricsOverride', { width: 1204, height: 612, deviceScaleFactor: 2.125, mobile: true }));
 
 test('the book opens with only its pages, and the bar is one line, with all that it may have', async () => {
@@ -71,6 +74,37 @@ test('the book opens with only its pages, and the bar is one line, with all that
   await size({ width: 360, height: 640 });
   await wait(300);
   await oneLine(360);
+  fine();
+});
+
+test('what may be done with a passage fits in two lines standing and in one lying down, and a citation is made there', async () => {
+  for (const [to, lines] of [[{ width: 360, height: 740 }, 2], [STANDING, 2], [LYING, 1]] as const) {
+    await open(to);
+    await b.drag(await at(3, 0), [await at(3, 2)], { hold: 600 });
+    const all = await tools();
+    expect(all.length).toBe(13);
+    expect(new Set(all.map((r) => r.top)).size).toBe(lines);
+    expect(Math.min(...all.map((r) => r.left))).toBeGreaterThanOrEqual(0);
+    expect(Math.max(...all.map((r) => r.right))).toBeLessThanOrEqual(to.width);
+    expect(Math.min(...all.map((r) => r.height))).toBeGreaterThanOrEqual(44);
+    await b.shot(`phone-tools-${to.width}`);
+    await press('Cancelar');
+  }
+  await open(STANDING);
+  await b.drag(await at(24, 0), [await at(24, 2)], { hold: 600 });
+  await press('Criar citação');
+  await b.until('the form', async () => (await text()).includes('Nova citação'));
+  await wait(400);
+  // What is being cited is still seen over the form.
+  expect(await b.run<boolean>('document.querySelector("[data-selected]").getBoundingClientRect().bottom < document.querySelector("aside").getBoundingClientRect().top')).toBe(true);
+  await b.shot('phone-creating');
+  await b.run('document.getElementById("autor").focus()');
+  await b.send('Input.insertText', { text: 'Eva Luz' });
+  await b.run('document.getElementById("titulo").focus()');
+  await b.send('Input.insertText', { text: 'A terra' });
+  await b.run('[...document.querySelectorAll("aside button")].find((e) => e.innerText === "Salvar").scrollIntoView({ block: "center" })');
+  await press('Salvar');
+  await b.until('only the pages', async () => !(await panel()) && (await text()).includes('Citação criada'));
   fine();
 });
 

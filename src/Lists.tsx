@@ -197,7 +197,7 @@ export function MarkList({ book, codes, kept, onChoose, onCode, onCopy }: { book
 export function Cited({ c }: { c: Said }) {
   return (
     <span className={c.gone ? 'block line-through opacity-60' : 'block'}>
-      <span className="block text-xs text-muted">{[c.cited_kind !== 'work' && SOURCE_KINDS[c.cited_kind]?.label, pageLabel(c), STANCES[c.stance]?.label, !c.review && c.confidence === 'low' && 'duvidosa', c.gone ? 'não é citação' : (c.request || c.resized) && 'conferida aqui'].filter(Boolean).join(' · ')}</span>
+      <span className="block text-xs text-muted">{[c.cited_kind !== 'work' && SOURCE_KINDS[c.cited_kind]?.label, pageLabel(c), STANCES[c.stance]?.label, !c.review && c.confidence === 'low' && 'duvidosa', c.gone ? 'não é citação' : c.made ? 'criada aqui' : (c.request || c.resized) && 'conferida aqui'].filter(Boolean).join(' · ')}</span>
       <span className="block font-medium break-words">{c.cited_author_name || 'Autor não identificado'}</span>
       <span className="block text-sm text-muted break-words">{c.cited_title || 'Título não identificado'}{c.cited_year ? `, ${c.cited_year}` : ''}</span>
     </span>
@@ -239,7 +239,7 @@ export function CitedList({ here, title, citations, kept, doubts, asked: request
           <Count>{found.length === all.length ? (all.length === 1 ? '1 citação' : `${n(all.length)} citações`) : `${n(found.length)} de ${n(all.length)} citações`}</Count>
           <div className="space-y-3">{state === 'doubtful' ? check : state === 'here' && sent}</div>
         </>
-      ) : !here.length && <p className="text-sm text-muted">Nenhuma citação. Toque no número de uma nota ou em um trecho sublinhado.</p>}
+      ) : !here.length && <p className="text-sm text-muted">Nenhuma citação. Toque no número de uma nota ou em um trecho sublinhado. Para criar uma, escolha um trecho.</p>}
       {(everywhere ? found.slice(0, shown) : found).map((c) => <button key={c.id} data-cited={c.id} className={ROW} onClick={() => onChoose(c, everywhere)}><Cited c={c} /></button>)}
       {everywhere ? <More shown={shown} total={found.length} onMore={(shown) => ask({ shown })} /> : <div className="mt-4 space-y-3">{check}{sent}</div>}
     </section>
