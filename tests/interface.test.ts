@@ -89,7 +89,22 @@ test('in English nothing is left in Portuguese, from the library to the accounts
   expect(await agree()).toContain('Send to Zotero?');
   await b.until('it to be sent', async () => /Synchronised on \d\d\/\d\d\/\d{4}/.test(await text()));
   await noPortuguese('account');
+  // The settings have the account, and the library what is done every day.
+  const inTheBox = await b.run<string>('document.querySelector("dialog").innerText');
+  expect(inTheBox).toContain('Disconnect');
+  expect(inTheBox).not.toContain('Synchronise now');
   await press('Close');
+  for (const [name, size] of Object.entries({ tablet: TABLET, ...PHONES })) {
+    await screen(size);
+    await b.run('document.querySelector("section[aria-label=Zotero]").scrollIntoView({ block: "center" })');
+    await wait(200);
+    expect({ name, out: await fits() }).toEqual({ name, out: [] });
+    await b.shot(`zotero-${name}`);
+  }
+  await screen(TABLET);
+  const asked = zotero.asked.length;
+  await press('Synchronise now');
+  await b.until('Zotero to be asked', () => zotero.asked.length > asked);
 
   await press('An Invented Book');
   await settled();

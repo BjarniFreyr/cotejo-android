@@ -632,6 +632,7 @@ export const EN: Record<string, string> = {
   'Conectando…': 'Connecting…',
   'Conectar': 'Connect',
   'Conta {0}.': 'Account {0}.',
+  'O botão para sincronizar está na biblioteca.': 'The button to synchronise is in the library.',
   'Sincronizado em {0}.': 'Synchronised on {0}.',
   'Ainda não sincronizado.': 'Not synchronised yet.',
   'mudança espera o envio.': 'change is waiting to be sent.',

@@ -11,7 +11,7 @@ import { Field } from './Lists';
 import { MANY, ORDERS, Order, arrange, progressOf, sizeOf } from './shelf';
 import { Settings } from './Settings';
 import { useSync } from './sync';
-import { Conflicts } from './Zotero';
+import { Conflicts, Synced } from './Zotero';
 import { Shelved, allBooks, allChanges, allRequests, complete, dropFile, fileOf, forgetAnswered, idOf, isStuck, isWaiting, keepFile, kept, local, putBook, removeBook, restore, safetyCopy, setSetting, setting, updateBook } from './store';
 
 export const said = (e: unknown) => (e instanceof DOMException && e.name === 'QuotaExceededError' ? tr`não há espaço no aparelho` : e instanceof Error ? e.message : String(e));
@@ -210,7 +210,7 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
   const [asked, setAsked] = useState({ said: '', turn: 0 });
   const [box, confirm] = useConfirm();
   const refresh = () => look().then(setShelf, (e) => setSaid([tr`Não consegui abrir a biblioteca: ${said(e)}. Abra o leitor pelo endereço dele, no Chrome.`]));
-  const { turn, trouble } = useSync();
+  const { turn } = useSync();
   useEffect(() => { refresh(); }, [turn]);
   useEffect(() => {
     const offered = (e: Event) => { e.preventDefault(); setOffer(e as Offer); };
@@ -259,11 +259,13 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
       <header className="flex flex-wrap items-center gap-2">
         <h1 className="title !text-xl">{tr`Biblioteca`}</h1>
         <span className="flex-1 min-w-32 pl-2"><Connection /></span>
-        {offer && <button className="btn" onClick={() => { offer.prompt(); setOffer(null); }}>{tr`Instalar no aparelho`}</button>}
-        <button className="btn" aria-label={tr`Configurações`} title={tr`Configurações`} aria-haspopup="dialog" onClick={() => setSettings(true)}><Gear /></button>
-        <label className={`btn btn-primary cursor-pointer ${busy ? 'opacity-50 pointer-events-none' : ''}`}>{tr`Adicionar livros`}
-          <input type="file" multiple className="sr-only" disabled={!!busy} onChange={(e) => { choose([...e.target.files!]); e.target.value = ''; }} />
-        </label>
+        <div className="flex flex-wrap gap-2">
+          {offer && <button className="btn" onClick={() => { offer.prompt(); setOffer(null); }}>{tr`Instalar no aparelho`}</button>}
+          <button className="btn" aria-label={tr`Configurações`} title={tr`Configurações`} aria-haspopup="dialog" onClick={() => setSettings(true)}><Gear /></button>
+          <label className={`btn btn-primary cursor-pointer ${busy ? 'opacity-50 pointer-events-none' : ''}`}>{tr`Adicionar livros`}
+            <input type="file" multiple className="sr-only" disabled={!!busy} onChange={(e) => { choose([...e.target.files!]); e.target.value = ''; }} />
+          </label>
+        </div>
       </header>
       {update && <p className="card p-3 flex items-center gap-3 text-sm"><span className="flex-1">{tr`Há uma versão nova do leitor. Seus livros e destaques ficam como estão.`}</span><button className="btn" disabled={!!busy} onClick={update}>{tr`Atualizar`}</button></p>}
       {busy && <p className="card p-3 text-sm" role="status">{busy} {tr`Não feche o leitor.`}</p>}
@@ -274,7 +276,6 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
           {koofr.who === null && <p>{tr`Para baixar sem cabo os livros que o computador enviou, conecte o Koofr nas configurações.`} <button className="btn ml-1" onClick={() => setSettings(true)}>{tr`Abrir as configurações`}</button></p>}
         </div>
       )}
-      {trouble && koofr.online && <p className="error !my-0" role="alert">{trouble}</p>}
       <Conflicts />
       {crowded && (
         <div className="flex flex-wrap gap-2" role="search" data-said={asked.said}>
@@ -287,6 +288,7 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
         {shown.map((b) => { const pending = shelf!.pending.get(b.id)!; return <Card key={b.id} book={b} pending={pending} news={news.has(b.id)} busy={!!busy} onOpen={() => onOpen(b)} onRemove={() => remove(b, pending)} />; })}
       </ul>
       {shelf && <Downloads koofr={koofr} busy={!!busy} onDownload={(from, wanted) => run(tr`Baixando…`, async () => { showAll(); await navigator.storage.persist(); return download(from, wanted, setBusy); })} />}
+      {shelf && <Synced />}
       {shelf && shelf.asked > 0 && <section className="card p-3" aria-label={tr`Correções`}><Asked count={shelf.asked} copy={tr`a cópia de segurança, abaixo,`} /></section>}
       {shelf && shelf.total > 0 && (
         <section className="card p-3 flex flex-wrap items-center gap-3 text-sm">

@@ -66,7 +66,7 @@ The book and its package (`.stacks`) go to the folder `livros`. Copy both to the
 
 ## Zotero
 
-To send highlights to Zotero and bring those made there, make a key at [zotero.org/settings/keys/new](https://www.zotero.org/settings/keys/new) that can read and write your library and read its notes, and type it in the part *Zotero* of the *Settings*, or of the panel of an open book. Nothing you do on the device is sent until you turn that on.
+To send highlights to Zotero and bring those made there, make a key at [zotero.org/settings/keys/new](https://www.zotero.org/settings/keys/new) that can read and write your library and read its notes, and type it in the part *Zotero* of the *Settings*, or of the panel of an open book. It is synchronised by itself, and with *Synchronise now*, in the library. Nothing you do on the device is sent until you turn that on.
 
 - The book must be in your Zotero library, and synchronised with zotero.org. The highlights of a book that is not there stay on the device.
 - If the same highlight changed on both sides, the reader asks which one to keep, in the library and in the panel *Zotero* of the book.

@@ -1,7 +1,7 @@
 import { beforeEach, expect, test } from 'bun:test';
 import { inZotero } from './book';
 import { wait } from './browser';
-import { add, agree, at, b, fine, inSettings, go, address, library, press, quote, settled, text } from './setup';
+import { add, agree, at, b, fine, go, address, library, press, quote, settled, text } from './setup';
 import { ATTACHMENT, BLUE, KEY, RED, YELLOW, addPack, connectTo, inTheComputer, mark, marks, only, open, panel, read, still, syncNow, write, zotero } from './zotero';
 
 beforeEach(async () => {
@@ -139,7 +139,7 @@ test('what was done with an old package goes when a new one comes', async () => 
   inTheComputer('MARK0002', [1, 6, 0, 3]);
   inTheComputer('MARK0003', [1, 8, 0, 3]);
   await connectTo();
-  await inSettings(async () => expect(await text()).toContain('o pacote é antigo'));
+  expect(await text()).toContain('o pacote é antigo');
   expect(zotero.posts()).toEqual([]);
   await addPack([[1, 6, 0, 3], [1, 8, 0, 3]]);
   await syncNow();

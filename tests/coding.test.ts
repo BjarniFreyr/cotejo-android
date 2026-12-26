@@ -1,7 +1,7 @@
 // Putting codes on the highlights with a finger, and what zotero.org gets.
 import { beforeEach, expect, test } from 'bun:test';
 import { wait } from './browser';
-import { add, address, at, b, fine, inSettings, go, library, press, settled, text } from './setup';
+import { add, address, at, b, fine, go, library, press, settled, text } from './setup';
 import { addPack, connectTo, inTheComputer, mark, noteOfCodes, only, open, panel, read, syncNow, zotero } from './zotero';
 
 beforeEach(async () => {
@@ -161,7 +161,7 @@ test('a key that does not read notes gives the codes without colours, and the pa
   inTheComputer('MARK0002', [1, 6, 0, 3], { tags: [{ tag: 'cod: luz/lente' }] });
   await addPack([[1, 6, 0, 3]]);
   await connectTo();
-  await inSettings(async () => expect(await text()).toContain('Allow notes access'));
+  expect(await text()).toContain('Allow notes access');
   await read();
   await b.tap(await at(6, 1));
   await press('Códigos…');

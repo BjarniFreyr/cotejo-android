@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { ReactNode, useEffect, useState } from 'react';
 import { useConfirm } from './Confirm';
 import { useOnline } from './Connection';
 import { many, number, tr, trn, when } from './lang';
@@ -88,17 +88,55 @@ export function Conflicts({ book }: { book?: string }) {
   return book ? all : <section className="card p-3 space-y-4" aria-label={tr`Conflitos com o Zotero`}><h2 className="title">{tr`Conflitos com o Zotero`}</h2>{all}</section>;
 }
 
-/** The account, and what waits to be sent. In the settings, of every book; in the reader, of the one that is open, with what there is to choose of it. */
-export function Zotero({ book }: { book?: string }) {
+/** When it was last synchronised, what waits to be sent and what did not go well, with the button to do it now and those that come after it. */
+function Syncing({ book, children }: { book?: string; children?: ReactNode }) {
   const status = useSync();
   const online = useOnline();
+  const [problem, setProblem] = useState('');
+  const [kept] = useKept(book, setProblem);
+  if (!kept?.account) return null;
+  const { changes, books, hidden, edits } = kept;
+  const waiting = changes.filter(isWaiting);
+  const old = books.filter((b) => b.packSize > 0 && b.attachment === undefined);
+  const outside = books.filter((b) => b.attachment === '');
+  const missing = books.filter((b) => b.attachment && b.zotero?.missing);
+  const last = books.map((b) => b.zotero?.at ?? '').sort().at(-1);
+  const names = (list: Shelved[]) => list.map((b) => `“${b.title}”`).join(', ');
+  return (
+    <>
+      <p>{last ? tr`Sincronizado em ${when(last)}.` : tr`Ainda não sincronizado.`} {waiting.length > 0 && many(waiting.length, tr`mudança espera o envio.`, tr`mudanças esperam o envio.`)} {edits > 0 && many(edits, tr`mudança nos códigos espera o envio.`, tr`mudanças nos códigos esperam o envio.`)}</p>
+      {!online ? <p className="text-muted" data-offline>{tr`Sem internet. O que você fizer fica guardado aqui, e a sincronização continua sozinha quando ela voltar.`}</p>
+        : status.trouble && <p className="error" role="alert">{status.trouble}</p>}
+      <div className="flex flex-wrap gap-2">
+        <button className="btn btn-primary" disabled={status.busy} onClick={() => { sync(true).catch((e) => setProblem(said(e))); }}>{status.busy ? tr`Sincronizando…` : tr`Sincronizar agora`}</button>
+        {children}
+      </div>
+      {hidden && <p>{trn`As cores e os memos dos códigos não vieram: esta chave não lê notas. Em ${<b className="select-text">zotero.org/settings/keys</b>}, edite a chave, marque “Allow notes access” e sincronize de novo aqui.`}</p>}
+      {missing.length > 0 && <p>{tr`${names(missing)}: o PDF não está na biblioteca desta conta. Se é a conta certa, sincronize o Zotero do computador.`}</p>}
+      {old.length > 0 && <p>{tr`${names(old)}: o pacote é antigo e não diz onde o livro está no Zotero. Gere-o de novo no computador e adicione-o aqui; seus destaques ficam.`}</p>}
+      {outside.length > 0 && <p>{tr`${names(outside)}: não veio do Zotero, e os destaques ficam só neste aparelho.`}</p>}
+      {problem && <p className="error" role="alert">{problem}</p>}
+    </>
+  );
+}
+
+/** The synchronising of every book, in the library, once there is an account. */
+export function Synced() {
+  const [kept] = useKept(undefined, () => {});
+  if (!kept?.account) return null;
+  return <section className="card p-3 space-y-3 text-sm" aria-label="Zotero"><h2 className="title">Zotero</h2><Syncing /></section>;
+}
+
+/** The account, and whether what is done here is sent. In the settings that is all; in the reader come too the synchronising of the book that is open, and what there is to choose of it. */
+export function Zotero({ book }: { book?: string }) {
+  const status = useSync();
   const [box, confirm] = useConfirm();
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState('');
   const [kept, load] = useKept(book, setProblem);
   if (!kept) return null;
-  const { account, changes, books, hidden, edits } = kept;
+  const { account, changes, edits } = kept;
 
   const run = async (what: () => Promise<unknown>) => {
     setBusy(true);
@@ -107,11 +145,6 @@ export function Zotero({ book }: { book?: string }) {
     setBusy(false);
   };
   const waiting = changes.filter(isWaiting);
-    const old = books.filter((b) => b.packSize > 0 && b.attachment === undefined);
-  const outside = books.filter((b) => b.attachment === '');
-  const missing = books.filter((b) => b.attachment && b.zotero?.missing);
-  const last = books.map((b) => b.zotero?.at ?? '').sort().at(-1);
-  const names = (list: Shelved[]) => list.map((b) => `“${b.title}”`).join(', ');
   const send = async (sending: boolean) => {
     if (sending && !(await confirm({
       title: tr`Enviar ao Zotero?`, yes: tr`Enviar`,
@@ -130,6 +163,7 @@ export function Zotero({ book }: { book?: string }) {
     if (await confirm({ title: tr`Desconectar a conta?`, said: [tr`A chave é apagada deste aparelho. Os destaques ficam.`, ...(waiting.length ? [left] : []), ...(edits ? [codes] : [])], yes: tr`Desconectar`, danger: true })) run(() => setSetting('account', undefined));
   };
 
+  const out = <button className="btn" disabled={busy || status.busy} onClick={leave}>{tr`Desconectar`}</button>;
   return (
     <section className="space-y-3 text-sm [&_.btn]:!text-sm [&_.btn]:!px-4 [&_.btn]:!py-2.5" aria-label="Zotero">
       <h2 className="title">Zotero</h2>
@@ -143,23 +177,14 @@ export function Zotero({ book }: { book?: string }) {
         </form>
       ) : (
         <>
-          <p>{trn`Conta ${<b>{account.name}</b>}.`} {last ? tr`Sincronizado em ${when(last)}.` : tr`Ainda não sincronizado.`} {waiting.length > 0 && many(waiting.length, tr`mudança espera o envio.`, tr`mudanças esperam o envio.`)} {edits > 0 && many(edits, tr`mudança nos códigos espera o envio.`, tr`mudanças nos códigos esperam o envio.`)}</p>
+          <p>{trn`Conta ${<b>{account.name}</b>}.`}{!book && <> {tr`O botão para sincronizar está na biblioteca.`}</>}</p>
           {account.writes ? (
             <label className="flex items-center gap-3 min-h-10">
               <input type="checkbox" className="w-5 h-5" checked={account.sending} disabled={busy} onChange={(e) => send(e.target.checked)} />
               <span>{tr`Enviar ao Zotero o que eu fizer aqui`}</span>
             </label>
           ) : <p className="text-muted">{tr`Esta chave só lê: os destaques vêm do Zotero, e os daqui não vão para lá.`}</p>}
-          {!online ? <p className="text-muted" data-offline>{tr`Sem internet. O que você fizer fica guardado aqui, e a sincronização continua sozinha quando ela voltar.`}</p>
-            : status.trouble && <p className="error" role="alert">{status.trouble}</p>}
-          <div className="flex flex-wrap gap-2">
-            <button className="btn btn-primary" disabled={busy || status.busy} onClick={() => { sync(true).catch((e) => setProblem(said(e))); }}>{status.busy ? tr`Sincronizando…` : tr`Sincronizar agora`}</button>
-            <button className="btn" disabled={busy || status.busy} onClick={leave}>{tr`Desconectar`}</button>
-          </div>
-          {hidden && <p>{trn`As cores e os memos dos códigos não vieram: esta chave não lê notas. Em ${<b className="select-text">zotero.org/settings/keys</b>}, edite a chave, marque “Allow notes access” e sincronize de novo aqui.`}</p>}
-          {missing.length > 0 && <p>{tr`${names(missing)}: o PDF não está na biblioteca desta conta. Se é a conta certa, sincronize o Zotero do computador.`}</p>}
-          {old.length > 0 && <p>{tr`${names(old)}: o pacote é antigo e não diz onde o livro está no Zotero. Gere-o de novo no computador e adicione-o aqui; seus destaques ficam.`}</p>}
-          {outside.length > 0 && <p>{tr`${names(outside)}: não veio do Zotero, e os destaques ficam só neste aparelho.`}</p>}
+          {book ? <Syncing book={book}>{out}</Syncing> : out}
         </>
       )}
       {problem && <p className="error" role="alert">{problem}</p>}

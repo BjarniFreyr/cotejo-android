@@ -139,7 +139,7 @@ export async function still() {
   })()`));
   await wait(150);
 }
-export const syncNow = () => inSettings(async () => { await b.until('the account', () => b.run('document.body.innerText.includes("Sincronizar agora")')); await press('Sincronizar agora'); await wait(100); await still(); });
+export async function syncNow() { await b.until('the account', () => b.run('document.body.innerText.includes("Sincronizar agora")')); await press('Sincronizar agora'); await wait(100); await still(); }
 /** The book, opened from the library, with the panel of Zotero on the side. */
 export async function read() { await press('An Invented Book'); await settled(); }
 export const panel = async () => { if (!(await b.run('!!document.querySelector("[aria-label=Zotero]")'))) await press('Zotero'); await still(); };
