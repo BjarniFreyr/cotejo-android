@@ -4,7 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "build": "tsc --noEmit && vite build",
+    "build": "tsc --noEmit && bun run lang && vite build",
+    "lang": "bun scripts/lang.ts",
     "test": "bun tests/run.ts",
     "test:pack": "uv run --frozen --project ../cotejo/backend python -m unittest discover -s pack -p \"test_*.py\"",
     "pack": "uv run --frozen --project ../cotejo/backend python pack",

@@ -54,6 +54,10 @@ export async function launch() {
   await send('Emulation.setDeviceMetricsOverride', { width: 1204, height: 612, deviceScaleFactor: 2.125, mobile: true }); // the user's tablet
   await send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 5 });
   await send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  const { userAgent } = await send('Browser.getVersion');
+  /** The language of the browser, from the next page on: what the interface is in until the user chooses. */
+  const speak = (acceptLanguage: string) => send('Emulation.setUserAgentOverride', { userAgent, acceptLanguage });
+  await speak('pt-BR');
   // The protocol has no pen that touches: this makes pens of the touches that begin while `nextIsPen` is on.
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `
     window.nextIsPen = false;
@@ -72,7 +76,7 @@ export async function launch() {
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: Point[]) => send('Input.dispatchTouchEvent', { type, touchPoints: points.map((p, id) => ({ ...p, id })) });
 
   return {
-    send, run, until, problems, dialogs, touch,
+    send, run, until, problems, dialogs, touch, speak,
     on: (event: string, what: (params: any) => void) => { heard.set(event, what); },
     onDialogs: (accept: boolean) => { acceptDialogs = accept; },
     /** Whether the next touches are of a pen. */

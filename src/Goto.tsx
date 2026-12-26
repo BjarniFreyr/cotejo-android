@@ -1,5 +1,6 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import type { Book } from './book';
+import { tr } from './lang';
 import { Box, Reset } from './View';
 
 /** Where a printed page begins; in a PDF it is a whole page, without an offset. */
@@ -55,38 +56,38 @@ export function Goto({ book, epub, count, from: start, counting, zoom, onCountin
     return () => el.removeEventListener('change', done);
   }, []);
 
-  const said = `${label ? `p. ${label}` : epub ? 'Parte' : 'PDF'} · ${there}/${count}`;
-  const what = by === 'printed' ? 'Página impressa' : epub ? 'Parte do livro' : 'Página do PDF';
+  const said = `${label ? `p. ${label}` : epub ? tr`Parte` : 'PDF'} · ${there}/${count}`;
+  const what = by === 'printed' ? tr`Página impressa` : epub ? tr`Parte do livro` : tr`Página do PDF`;
   const [from, to] = by === 'printed' ? [printed[0].label, printed.at(-1)!.label] : ['1', String(count)];
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const wanted = typed.trim().toLowerCase();
     if (!wanted) return;
     const found = by === 'printed' ? printed.find((p) => p.label.toLowerCase() === wanted) : /^\d+$/.test(wanted) && +wanted >= 1 && +wanted <= count ? { page: +wanted, offset: null } : null;
-    if (!found) { setProblem(by === 'printed' ? `Este livro não tem a página ${typed.trim()}` : `Escreva um número de 1 a ${count}`); return; }
+    if (!found) { setProblem(by === 'printed' ? tr`Este livro não tem a página ${typed.trim()}` : tr`Escreva um número de 1 a ${count}`); return; }
     onGo(found.page, found.offset);
     onClose();
   };
   return (
-    <Box name="Ir para" className="inset-x-0 mx-auto w-[520px] backdrop:bg-black/25" onClose={onClose}>
+    <Box name={tr`Ir para`} className="inset-x-0 mx-auto w-[520px] backdrop:bg-black/25" onClose={onClose}>
       <div className="flex items-center gap-2">
-        <h2 className="title flex-1">Ir para</h2>
+        <h2 className="title flex-1">{tr`Ir para`}</h2>
         <Reset epub={epub} zoom={zoom} onZoom={onZoom} />
-        <button className="btn" onClick={onClose}>Fechar</button>
+        <button className="btn" onClick={onClose}>{tr`Fechar`}</button>
       </div>
       <div>
         <p className="flex gap-3 text-sm" data-along><span className="tabular-nums whitespace-nowrap">{said}</span><span className="flex-1 min-w-0 truncate text-muted">{title}</span></p>
-        <input ref={slider} type="range" className="slider" aria-label="Posição no livro" aria-valuetext={said} min={0} max={starts[count] - 1} value={along} onChange={(e) => setAlong(Number(e.target.value))} />
+        <input ref={slider} type="range" className="slider" aria-label={tr`Posição no livro`} aria-valuetext={said} min={0} max={starts[count] - 1} value={along} onChange={(e) => setAlong(Number(e.target.value))} />
       </div>
       {printed.length > 0 && (
-        <div className="flex gap-2" role="group" aria-label="Contar por">
-          {(['printed', 'file'] as const).map((c) => <button key={c} className={`btn flex-1 ${by === c ? '!border-accent' : ''}`} aria-pressed={by === c} onClick={() => { onCounting(c); setProblem(''); }}>{c === 'printed' ? 'Página impressa' : epub ? 'Parte do livro' : 'Página do PDF'}</button>)}
+        <div className="flex gap-2" role="group" aria-label={tr`Contar por`}>
+          {(['printed', 'file'] as const).map((c) => <button key={c} className={`btn flex-1 ${by === c ? '!border-accent' : ''}`} aria-pressed={by === c} onClick={() => { onCounting(c); setProblem(''); }}>{c === 'printed' ? tr`Página impressa` : epub ? tr`Parte do livro` : tr`Página do PDF`}</button>)}
         </div>
       )}
       <form className="flex gap-2" onSubmit={submit}>
         {/* Some printed pages are in roman numerals, which the keyboard of numbers does not have. */}
-        <input className="field !text-base h-11" inputMode={by === 'file' || printed.every((p) => /^\d+$/.test(p.label)) ? 'numeric' : 'text'} enterKeyHint="go" autoComplete="off" autoCapitalize="none" aria-label={what} placeholder={`${what}: ${from} a ${to}`} value={typed} onChange={(e) => { setTyped(e.target.value); setProblem(''); }} />
-        <button className="btn btn-primary shrink-0 !px-6">Ir</button>
+        <input className="field !text-base h-11" inputMode={by === 'file' || printed.every((p) => /^\d+$/.test(p.label)) ? 'numeric' : 'text'} enterKeyHint="go" autoComplete="off" autoCapitalize="none" aria-label={what} placeholder={tr`${what}: ${from} a ${to}`} value={typed} onChange={(e) => { setTyped(e.target.value); setProblem(''); }} />
+        <button className="btn btn-primary shrink-0 !px-6">{tr`Ir`}</button>
       </form>
       {problem && <p className="text-sm text-[#ffb4b4]" role="alert">{problem}</p>}
     </Box>

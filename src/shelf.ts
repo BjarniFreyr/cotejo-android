@@ -1,9 +1,10 @@
 // The books of the library as they are shown: found, put in order, and how far each was read. It has no page, database or network.
+import { tr } from './lang';
 import { hasAll, plain } from './search';
 import type { Shelved } from './store';
 
 export type Order = 'opened' | 'title' | 'size';
-export const ORDERS: [Order, string][] = [['opened', 'Últimos abertos'], ['title', 'Título'], ['size', 'Tamanho ocupado']];
+export const ORDERS: [Order, string][] = [['opened', tr`Últimos abertos`], ['title', tr`Título`], ['size', tr`Tamanho ocupado`]];
 /** With fewer books than these, all are seen at once, and there is nothing to search or to put in order. */
 export const MANY = 4;
 

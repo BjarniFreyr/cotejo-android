@@ -1,7 +1,7 @@
 // The program, kept in the tablet. The books and the highlights are elsewhere (`store.ts`), and nothing here touches them.
 const PREFIX = 'stacks-leitor-';
 const CACHE = `${PREFIX}__VERSION__`;
-const FILES = ['./', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable.png'];
+const FILES = ['./', './manifest.webmanifest', './manifest.en.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable.png'];
 const fill = async () => (await caches.open(CACHE)).addAll(FILES.map((f) => new Request(f, { cache: 'reload' })));
 
 self.addEventListener('install', (e) => e.waitUntil(fill()));

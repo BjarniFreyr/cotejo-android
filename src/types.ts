@@ -1,30 +1,31 @@
 // The shapes Cotejo uses for the same things (`frontend/src/types.ts` there).
+import { tr } from './lang';
 
 /** What is cited, when it is not a work of the bibliography. */
 export const SOURCE_KINDS: Record<string, { label: string }> = {
-  work: { label: 'Obra' },
-  archive: { label: 'Documento de arquivo' },
-  letter: { label: 'Carta ou ofício' },
-  newspaper: { label: 'Jornal' },
-  'periodical piece': { label: 'Texto de jornal ou revista' },
-  report: { label: 'Relatório' },
-  law: { label: 'Legislação' },
-  parliament: { label: 'Debates do parlamento' },
-  'court case': { label: 'Processo judicial' },
+  work: { label: tr`Obra` },
+  archive: { label: tr`Documento de arquivo` },
+  letter: { label: tr`Carta ou ofício` },
+  newspaper: { label: tr`Jornal` },
+  'periodical piece': { label: tr`Texto de jornal ou revista` },
+  report: { label: tr`Relatório` },
+  law: { label: tr`Legislação` },
+  parliament: { label: tr`Debates do parlamento` },
+  'court case': { label: tr`Processo judicial` },
 };
 
 const GREY = '#64748b';
 export const STANCES: Record<string, { label: string; color: string }> = {
-  builds_on: { label: 'Apoia-se', color: '#338ced' },
-  criticizes: { label: 'Critica', color: '#e76624' },
-  evidence: { label: 'Usa como fonte', color: '#00a888' },
-  comparison: { label: 'Compara', color: GREY },
-  cites: { label: 'Cita', color: GREY },
+  builds_on: { label: tr`Apoia-se`, color: '#338ced' },
+  criticizes: { label: tr`Critica`, color: '#e76624' },
+  evidence: { label: tr`Usa como fonte`, color: '#00a888' },
+  comparison: { label: tr`Compara`, color: GREY },
+  cites: { label: tr`Cita`, color: GREY },
 };
 
 /** The number printed on the page is the one to cite; the PDF's own count is the fallback. An EPUB may only tell chapter and paragraph. */
 export const pageLabel = (p: { page_num: number; printed_page?: string }) =>
-  !p.printed_page ? `p. ${p.page_num} do PDF` : p.printed_page.includes('§') ? p.printed_page : `p. ${p.printed_page}`;
+  !p.printed_page ? tr`p. ${p.page_num} do PDF` : p.printed_page.includes('§') ? p.printed_page : `p. ${p.printed_page}`;
 
 export interface Citation {
   id: number;

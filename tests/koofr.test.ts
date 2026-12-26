@@ -117,6 +117,7 @@ test('all come at once, a book of another library is refused, and leaving forget
   await still();
   expect(await text()).toContain('está ligado a outro PDF do Zotero');
   expect((await kept()).length).toBe(4);
+  await press('Configurações');
   await press('Sair do Koofr');
   expect(await agree()).toContain('A senha é apagada deste aparelho');
   await still();

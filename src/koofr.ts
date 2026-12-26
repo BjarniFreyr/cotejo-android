@@ -1,6 +1,7 @@
 // The books that wait in the user's Koofr. The computer leaves them there (`pack/send.py`). All that is written from here is which books this device has,
 // and what the user said of the citations: each device in files of its own, which the computer puts together.
 import { useSyncExternalStore } from 'react';
+import { tr } from './lang';
 import { Shelved, allRequests, deviceHere, leaving, setSetting, setting } from './store';
 
 const API = 'https://app.koofr.net'; // with that of Zotero, the only addresses the page may reach: see the CSP in index.html
@@ -32,11 +33,11 @@ async function ask(who: Pick<Koofr, 'user' | 'password'>, path: string, range?: 
     });
     body = await answer.arrayBuffer();
   } catch {
-    throw new Refused('Sem internet, ou o Koofr não respondeu.', true);
+    throw new Refused(tr`Sem internet, ou o Koofr não respondeu.`, true);
   }
-  if (answer.status === 401) throw new Refused('O Koofr não aceitou o e-mail ou a senha de aplicativo.', false, 401);
-  if (!answer.ok) throw new Refused(`O Koofr respondeu com um erro (${answer.status}).`, answer.status === 429 || answer.status >= 500, answer.status);
-  if (range && body.byteLength !== range[1] - range[0]) throw new Refused('O arquivo mudou no Koofr enquanto era baixado. Procure de novo.');
+  if (answer.status === 401) throw new Refused(tr`O Koofr não aceitou o e-mail ou a senha de aplicativo.`, false, 401);
+  if (!answer.ok) throw new Refused(tr`O Koofr respondeu com um erro (${answer.status}).`, answer.status === 429 || answer.status >= 500, answer.status);
+  if (range && body.byteLength !== range[1] - range[0]) throw new Refused(tr`O arquivo mudou no Koofr enquanto era baixado. Procure de novo.`);
   return body;
 }
 const read = (k: Koofr, name: string, range?: [number, number]) => ask(k, `/content/api/v2.1/mounts/${encodeURIComponent(k.mount)}/files/get?path=${encodeURIComponent(`${FOLDER}/${name}`)}`, range);
@@ -52,7 +53,7 @@ export async function connect(user: string, password: string): Promise<Koofr> {
   const who = { user: user.trim(), password: password.trim() };
   const { mounts } = json(await ask(who, '/api/v2.1/mounts')) as { mounts: { id: string; isPrimary: boolean }[] };
   const mount = mounts.find((m) => m.isPrimary)?.id;
-  if (!mount) throw new Error('O Koofr não disse qual é a pasta principal da conta.');
+  if (!mount) throw new Error(tr`O Koofr não disse qual é a pasta principal da conta.`);
   await setSetting('koofr', { ...who, mount });
   return { ...who, mount };
 }
@@ -62,7 +63,7 @@ export async function waiting(k: Koofr): Promise<Waiting[]> {
   let body: ArrayBuffer;
   try { body = await read(k, 'livros.json'); } catch (e) { if (e instanceof Refused && e.status === 404) return []; throw e; }
   const said = json(body) as { format: number; books: Waiting[] };
-  if (said.format !== 1) throw new Error('A lista de livros do Koofr é de outra versão. Atualize o leitor.');
+  if (said.format !== 1) throw new Error(tr`A lista de livros do Koofr é de outra versão. Atualize o leitor.`);
   return said.books;
 }
 
@@ -86,7 +87,7 @@ export function there(k: Koofr, { name, size }: Sent) {
     async part(start: number, end: number): Promise<ArrayBuffer> {
       for (let n = 1; ; n++) {
         try { return await read(k, name, [start, end]); } catch (e) {
-          if (e instanceof Refused && e.status === 404) throw new Error('Este livro não está mais no Koofr. Procure de novo.');
+          if (e instanceof Refused && e.status === 404) throw new Error(tr`Este livro não está mais no Koofr. Procure de novo.`);
           if (!(e instanceof Refused && e.again) || n === TRIES) throw e;
           await pause(n * 2000);
         }
@@ -102,7 +103,7 @@ export async function packageOf(k: Koofr, book: Waiting): Promise<File> {
   for (let at = 0; at < from.size; at += PART) parts.push(await from.part(at, Math.min(at + PART, from.size)));
   const file = new File(parts, book.package.name);
   const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', await file.arrayBuffer()))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  if (hash !== book.package.sha256) throw new Error('O pacote mudou no Koofr enquanto era baixado. Procure de novo.');
+  if (hash !== book.package.sha256) throw new Error(tr`O pacote mudou no Koofr enquanto era baixado. Procure de novo.`);
   return file;
 }
 

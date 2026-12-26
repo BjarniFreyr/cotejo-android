@@ -1,13 +1,14 @@
 import { addressOf, pageOfAddress, placeOfAddress, placeOfText } from './address';
 import type { Mark, Page } from './book';
 import { Move, movedTags } from './edits';
+import { tr } from './lang';
 import type { Change, Saved, There } from './states';
 import { equalIn } from './states';
 import { Range, markerOf, onPage } from './text';
 
 /** The colours of Zotero, in its order. */
 export const COLORS: [color: string, name: string][] = [
-  ['#ffd400', 'amarelo'], ['#ff6666', 'vermelho'], ['#5fb236', 'verde'], ['#2ea8e5', 'azul'], ['#a28ae5', 'roxo'], ['#e56eee', 'magenta'], ['#f19837', 'laranja'], ['#aaaaaa', 'cinza'],
+  ['#ffd400', tr`amarelo`], ['#ff6666', tr`vermelho`], ['#5fb236', tr`verde`], ['#2ea8e5', tr`azul`], ['#a28ae5', tr`roxo`], ['#e56eee', tr`magenta`], ['#f19837', tr`laranja`], ['#aaaaaa', tr`cinza`],
 ];
 export type Kind = 'highlight' | 'underline';
 const TEXT = ['highlight', 'underline'];

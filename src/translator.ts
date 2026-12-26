@@ -3,6 +3,7 @@
 import Engine from './engine.ts?worker&inline';
 import type { Order, Reply } from './engine';
 import files from './languages.json';
+import { tr } from './lang';
 import { dropPiece, keepPiece, pieceOf, piecesKept } from './store';
 import type { Language } from './translate';
 import { stepsOf } from './translate';
@@ -46,13 +47,13 @@ async function fetched(hash: string, start: number, end: number): Promise<ArrayB
         if (body.byteLength === end - start) return body;
       } else await answer.body?.cancel();
     } catch { /* the internet went, or it takes too long */ }
-    if (status === 404 || status === 410 || status === 403) throw new Failed('O site do leitor já não tem os arquivos deste idioma. Veja se há uma versão nova do leitor.');
-    if (turn === TRIES) throw new Failed('Sem internet, ou o servidor não respondeu. O que já veio ficou guardado: tente de novo para continuar.');
+    if (status === 404 || status === 410 || status === 403) throw new Failed(tr`O site do leitor já não tem os arquivos deste idioma. Veja se há uma versão nova do leitor.`);
+    if (turn === TRIES) throw new Failed(tr`Sem internet, ou o servidor não respondeu. O que já veio ficou guardado: tente de novo para continuar.`);
     await new Promise((r) => setTimeout(r, turn * 1000));
   }
 }
 const digest = async (body: ArrayBuffer) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', body))].map((b) => b.toString(16).padStart(2, '0')).join('');
-const noRoom = (e: unknown) => ((e as Error).name === 'QuotaExceededError' ? new Failed('Não há espaço neste aparelho para os idiomas.') : e);
+const noRoom = (e: unknown) => ((e as Error).name === 'QuotaExceededError' ? new Failed(tr`Não há espaço neste aparelho para os idiomas.`) : e);
 
 const heard = new Set<(part: number) => void>();
 /** Says how much of what was missing has come, from 0 to 1, until what it gives is called. */
@@ -97,7 +98,7 @@ async function comes(wanted: Piece[]) {
       if (good) await keepPiece(nameOf(p), body);
     } catch (e) { throw noRoom(e); }
     for (const part of partsOf(p)) await dropPiece(part.name);
-    if (!good) throw new Failed('Um arquivo chegou com defeito e foi descartado. Tente de novo.');
+    if (!good) throw new Failed(tr`Um arquivo chegou com defeito e foi descartado. Tente de novo.`);
   }
 }
 
@@ -114,7 +115,7 @@ export async function forget() {
 interface Running { worker: Worker; waiting: { then: (text: string) => void; fail: (e: Error) => void }[] }
 let engine: Running | null = null;
 let idle = 0;
-function rest(why = new Failed('A tradução parou.')) {
+function rest(why = new Failed(tr`A tradução parou.`)) {
   clearTimeout(idle);
   engine?.worker.terminate();
   engine?.waiting.forEach((w) => w.fail(why));
@@ -124,7 +125,7 @@ function started(): Running {
   if (engine) return engine;
   const mine: Running = { worker: new Engine({ name: 'tradutor' }), waiting: [] };
   engine = mine;
-  const broken = () => { if (engine === mine) rest(new Failed('O tradutor não conseguiu trabalhar. Pode ser falta de memória neste aparelho: feche outros programas e tente de novo.')); };
+  const broken = () => { if (engine === mine) rest(new Failed(tr`O tradutor não conseguiu trabalhar. Pode ser falta de memória neste aparelho: feche outros programas e tente de novo.`)); };
   mine.worker.onmessage = ({ data }: MessageEvent<Reply>) => {
     if ('error' in data) return broken(); // what is left of it cannot be trusted
     mine.waiting.shift()?.then(data.text);
@@ -144,7 +145,7 @@ export const restHidden = () => {
 export async function translate(from: Language, to: Language, text: string, html = false): Promise<string> {
   const file = async (p: Piece) => {
     const there = await pieceOf(nameOf(p));
-    if (!there) throw new Failed('Os idiomas já não estão neste aparelho. Tente de novo para baixá-los.');
+    if (!there) throw new Failed(tr`Os idiomas já não estão neste aparelho. Tente de novo para baixá-los.`);
     return there;
   };
   const order: Order = {

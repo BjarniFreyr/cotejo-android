@@ -1,0 +1,17 @@
+{
+  "id": "./",
+  "name": "Cotejo Reader",
+  "short_name": "Cotejo",
+  "description": "Reads and highlights books with the citations that Cotejo found, without internet.",
+  "lang": "en",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0e1014",
+  "theme_color": "#11141a",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

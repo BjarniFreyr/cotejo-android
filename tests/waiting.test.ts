@@ -6,7 +6,7 @@ import { pack, pdf } from './book';
 import { wait } from './browser';
 import { NAME, leave as leaveEpub } from './epub';
 import { enter, koofr, leave, start } from './koofr';
-import { add, address, agree, at, b, boxed, fine, folder, go, library, press, settled, shut, text } from './setup';
+import { add, address, agree, at, b, boxed, fine, inSettings, folder, go, library, press, settled, shut, text } from './setup';
 import { addPack, connectTo, inTheComputer, mark, open, read, still, syncNow, zotero } from './zotero';
 
 beforeEach(async () => {
@@ -141,8 +141,7 @@ test('each book says what waits for Zotero, what is to be chosen, and what waits
   await b.shot('library-waiting');
   await press('Ficar com o daqui');
   await b.until('it to be settled', async () => !(await badges()).some((s) => s.startsWith('stuck')));
-  await b.run('document.querySelector("input[type=checkbox]").click()');
-  await agree();
+  await inSettings(async () => { await b.run('document.querySelector("input[type=checkbox]").click()'); await agree(); });
   await b.until('all to go', async () => (await badges()).join() === 'asked: 1 correção para o Cotejo', 15000);
   expect(await card('An Invented Book')).not.toContain('feito aqui');
   fine();

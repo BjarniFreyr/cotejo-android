@@ -1,5 +1,6 @@
 // A highlight as it is on one side or the other, and three versions of it made one: the rules are those of `highlights.py` of Cotejo.
 import type { Mark } from './book';
+import { tr } from './lang';
 
 type Boxes = { page: number; boxes: [number, number, number, number][] }[];
 /**
@@ -28,7 +29,7 @@ export interface Change {
 export interface There { book: string; key: string; state: Saved; tags: { tag: string; type?: number }[]; version: number; trashed: boolean }
 
 type Unit = 'passage' | 'kind' | 'color' | 'comment';
-export const UNITS: Record<Unit, string> = { passage: 'o trecho', kind: 'o tipo', color: 'a cor', comment: 'o comentário' };
+export const UNITS: Record<Unit, string> = { passage: tr`o trecho`, kind: tr`o tipo`, color: tr`a cor`, comment: tr`o comentário` };
 
 /** The same thing written in two ways, as JSON may be, is equal. */
 const plain = (value: unknown): string => JSON.stringify(value, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));

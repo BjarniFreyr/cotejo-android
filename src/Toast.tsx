@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { tr } from './lang';
 import { isPalm } from './Selection';
 
 const STAYS = 5000; // ms
@@ -20,9 +21,9 @@ export function Toast({ said, onCodes, onComment, onUndo, onGone }: { said: stri
     <div data-toast className="card pointer-events-auto max-w-full p-1.5 pl-4 flex items-center gap-1.5 shadow-xl select-none [&_.btn]:h-11 [&_.btn]:!px-3.5 [&_.btn]:!text-sm"
       onPointerDown={(e) => { palm.current = isPalm(e); stay(); }} onClickCapture={(e) => { if (palm.current) e.stopPropagation(); }}>
       <p className="min-w-0 truncate mr-1.5 text-sm" role="status">{said}</p>
-      {onCodes && <button className="btn" onClick={onCodes}>Códigos</button>}
-      {onComment && <button className="btn" onClick={onComment}>Comentar</button>}
-      <button className="btn" onClick={onUndo}>Desfazer</button>
+      {onCodes && <button className="btn" onClick={onCodes}>{tr`Códigos`}</button>}
+      {onComment && <button className="btn" onClick={onComment}>{tr`Comentar`}</button>}
+      <button className="btn" onClick={onUndo}>{tr`Desfazer`}</button>
     </div>
   );
 }

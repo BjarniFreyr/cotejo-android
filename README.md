@@ -2,7 +2,7 @@
 
 <p align="center"><img src="docs/leitor.jpg" alt="The reader: a page with highlights and the citations underlined, and beside it one of them, with its note and the buttons to confirm it, correct it or say that it is not a citation"></p>
 
-A reader of PDF and EPUB for Android tablets and phones, companion of [Cotejo](https://github.com/gsteiners/cotejo), a workbench for reading and citation analysis made for research in history. The computer finds the citations; the tablet shows the book with them, without internet. The interface is in **Brazilian Portuguese** only.
+A reader of PDF and EPUB for Android tablets and phones, companion of [Cotejo](https://github.com/gsteiners/cotejo), a workbench for reading and citation analysis made for research in history. The computer finds the citations; the tablet shows the book with them, without internet. The interface is in **English** or **Brazilian Portuguese**.
 
 - **Citations:** marked in the text, each beside its note. You confirm or correct one, change its passage, say that it is not a citation or make a new one, and Cotejo receives that.
 - **Highlights:** with a finger or a pen, with colours and comments. They go to your Zotero account and come from it, in Zotero's own format.
@@ -12,6 +12,8 @@ A reader of PDF and EPUB for Android tablets and phones, companion of [Cotejo](h
 - **Reading:** white, sepia or night paper, and two taps to make a column of a PDF as wide as the screen.
 
 The book in the picture is invented.
+
+**Language:** the reader opens in Portuguese if the browser is in Portuguese, and in English otherwise. To change it, tap the gear in the library: *Settings* → *Language*. The commands of this project on the computer answer in Portuguese.
 
 ## Before you use it
 
@@ -23,7 +25,7 @@ It has only been used on one tablet and one phone, in Chrome and Brave, and the 
 
 ## Install and open
 
-On the device, open **https://gsteiners.github.io/cotejo-android/** in Chrome or Brave and tap *Instalar no aparelho*, or *Install* in the menu of the browser. Install it before you add books: otherwise, Android may delete them, and your highlights, if it runs out of space. After the first time it opens without internet.
+On the device, open **https://gsteiners.github.io/cotejo-android/** in Chrome or Brave and tap *Install on the device*, or *Install* in the menu of the browser. Install it before you add books: otherwise, Android may delete them, and your highlights, if it runs out of space. After the first time it opens without internet.
 
 Then take the books to it, in one of two ways. Both need, on the computer, Cotejo working, [bun](https://bun.sh/) and this project in a folder beside the one of Cotejo:
 
@@ -44,7 +46,7 @@ somewhere\cotejo-android
    ```
 
 3. In Cotejo, choose the works and send them to the tablet.
-4. On the device, in *Livros no Koofr*, sign in and download them.
+4. On the device, tap the gear in the library and, in *Settings*, sign in to Koofr. The books then appear in the library, in *Books on Koofr*: download them there.
 
 What you say of the citations goes back the same way: in Cotejo, click *Synchronise with the tablet*.
 
@@ -60,14 +62,14 @@ bun run pack
 bun run pack 4
 ```
 
-The book and its package (`.stacks`) go to the folder `livros`. Copy both to the device and add them in the library of the reader. To take your corrections back without Koofr, make a safety copy in the library (*Fazer uma cópia*) and open that file in Cotejo.
+The book and its package (`.stacks`) go to the folder `livros`. Copy both to the device and add them in the library of the reader. To take your corrections back without Koofr, make a safety copy in the library (*Make a copy*) and open that file in Cotejo.
 
 ## Zotero
 
-To send highlights to Zotero and bring those made there, make a key at [zotero.org/settings/keys/new](https://www.zotero.org/settings/keys/new) that can read and write your library and read its notes, and type it in the part *Zotero* of the library, which appears when there is a book. Nothing you do on the device is sent until you turn that on.
+To send highlights to Zotero and bring those made there, make a key at [zotero.org/settings/keys/new](https://www.zotero.org/settings/keys/new) that can read and write your library and read its notes, and type it in the part *Zotero* of the *Settings*, or of the panel of an open book. Nothing you do on the device is sent until you turn that on.
 
 - The book must be in your Zotero library, and synchronised with zotero.org. The highlights of a book that is not there stay on the device.
-- If the same highlight changed on both sides, the reader asks which one to keep.
+- If the same highlight changed on both sides, the reader asks which one to keep, in the library and in the panel *Zotero* of the book.
 - **Renaming, joining or deleting a code changes the whole library**, also in books that are not on the device. Joining and deleting cannot be undone after they reach Zotero.
 
 ## Your data
@@ -75,8 +77,8 @@ To send highlights to Zotero and bring those made there, make a key at [zotero.o
 - **There is no server of this project.** The page is only the program. Your books, highlights and notes stay on the device, and the reader sends nothing to its author.
 - **It talks to two services, and only if you connect them.** Zotero gets your highlights and codes. Koofr has the books and packages that the computer sent, and gets from the device the list of books it has and what you said of the citations.
 - **The Zotero key and the Koofr password** are kept on the device. To take one back, delete it in your account of that service.
-- **Translation** downloads the translator and the languages the first time, after asking: 5 MB, and some 24 MB for each direction, or two directions between languages that are not English. After that it works without internet, and the passage does not leave the device. *Abrir em outro aplicativo* is the exception: it gives the passage to the app you choose.
-- **Safety copy:** what has not gone to Zotero or Cotejo yet exists only on the device. *Fazer uma cópia*, in the library, keeps it in a file, without the books.
+- **Translation** downloads the translator and the languages the first time, after asking: 5 MB, and some 24 MB for each direction, or two directions between languages that are not English. After that it works without internet, and the passage does not leave the device. *Open in another app* is the exception: it gives the passage to the app you choose. The languages can be deleted in *Settings*.
+- **Safety copy:** what has not gone to Zotero or Cotejo yet exists only on the device. *Make a copy*, in the library, keeps it in a file, without the books.
 
 The books you read are probably copyrighted, and their packages have the text of the book and your notes: do not publish them.
 
@@ -94,9 +96,10 @@ The books you read are probably copyrighted, and their packages have the text of
 
 ```powershell
 bun install
-bun run build                    # type check, and the whole program in dist
+bun run build                    # type check, the texts in both languages, and the whole program in dist
+bun run lang                     # only the texts: what has no English yet
 bun run test                     # opens dist in Edge, without a window: build first
 bun run test:pack                # only the tests of what makes the packages; needs Cotejo
 ```
 
-There is no development server: after a change, build again. The tests use invented books and services of their own, never your accounts. A push to `main` publishes the page in GitHub Pages.
+There is no development server: after a change, build again. The texts of the interface are written in Portuguese in the code, and `src/lang/en.ts` has them in English. The tests use invented books and services of their own, never your accounts. A push to `main` publishes the page in GitHub Pages.

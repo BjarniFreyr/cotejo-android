@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Code, above, clean, isCode, keyOf, nameOf, pathOf, search, tagFor } from './codes';
+import { tr, trn } from './lang';
 
 /** What there is to choose from, and what is done with it. `on` is whether the code goes or comes off. */
 export interface Coding { codes: Code[]; recent: string[]; /** The key of the user does not read the note with the colours and memos. */ hidden: boolean; onCode: (mark: string, tag: string, on: boolean) => void }
@@ -27,23 +28,23 @@ export function MarkCodes({ mark, tags, coding }: { mark: string; tags: string[]
   const [last] = useState(() => coding.recent.filter((key) => !applied.includes(key) && coding.codes.some((c) => c.key === key)).slice(0, QUICK));
   const quick = coding.codes.filter((c) => last.includes(c.key));
   return (
-    <div className="flex flex-wrap gap-2" role="group" aria-label="Códigos do destaque">
+    <div className="flex flex-wrap gap-2" role="group" aria-label={tr`Códigos do destaque`}>
       {own.filter((tag) => !quick.some((c) => c.key === keyOf(tag))).map((tag) => (
         <span key={tag} data-code={keyOf(tag)} className="inline-flex items-center gap-2 max-w-full bg-raised border border-line rounded pl-2.5 text-sm">
           <Dot color={coding.codes.find((c) => c.key === keyOf(tag))?.color} /><Path path={pathOf(tag)} />
-          <button className="w-10 h-10 shrink-0 text-lg text-muted" aria-label={`Tirar ${pathOf(tag)}`} onClick={() => coding.onCode(mark, tag, false)}>×</button>
+          <button className="w-10 h-10 shrink-0 text-lg text-muted" aria-label={tr`Tirar ${pathOf(tag)}`} onClick={() => coding.onCode(mark, tag, false)}>×</button>
         </span>
       ))}
       {quick.map((c) => {
         const on = applied.includes(c.key);
         return (
-          <button key={c.key} data-quick={c.key} data-code={on ? c.key : undefined} aria-label={`Pôr ${c.path}`} aria-pressed={on} onClick={() => coding.onCode(mark, c.tag, !on)}
+          <button key={c.key} data-quick={c.key} data-code={on ? c.key : undefined} aria-label={tr`Pôr ${c.path}`} aria-pressed={on} onClick={() => coding.onCode(mark, c.tag, !on)}
             className={`min-h-11 max-w-full inline-flex items-center gap-2 border rounded px-2.5 py-1 text-sm text-left ${on ? 'bg-raised border-accent' : 'border-dashed border-muted'}`}>
             <Dot color={c.color} /><Path path={c.path} /><span className={`w-3 shrink-0 text-center ${on ? 'text-accent' : 'text-muted'}`} aria-hidden>{on ? '✓' : '+'}</span>
           </button>
         );
       })}
-      <button className="btn min-h-11 !text-sm" onClick={() => setOpen(true)}>{own.length ? 'Códigos…' : 'Pôr códigos…'}</button>
+      <button className="btn min-h-11 !text-sm" onClick={() => setOpen(true)}>{own.length ? tr`Códigos…` : tr`Pôr códigos…`}</button>
       {open && <Picker mark={mark} tags={tags} coding={coding} onClose={() => setOpen(false)} />}
     </div>
   );
@@ -95,14 +96,14 @@ export function Picker({ mark, tags, coding: { codes, recent, hidden, onCode }, 
     return (
       <li key={c.key} style={{ paddingLeft: tree ? above(c.key).length * 20 : 0 }}>
         <div className="flex items-stretch">
-          {inside ? <button className="w-11 shrink-0 text-2xl leading-none text-muted" aria-expanded={branches.has(c.key)} aria-label={`Códigos de ${c.path}`} onClick={() => turn(c.key)}>{branches.has(c.key) ? '▾' : '▸'}</button> : tree && <span className="w-11 shrink-0" />}
+          {inside ? <button className="w-11 shrink-0 text-2xl leading-none text-muted" aria-expanded={branches.has(c.key)} aria-label={tr`Códigos de ${c.path}`} onClick={() => turn(c.key)}>{branches.has(c.key) ? '▾' : '▸'}</button> : tree && <span className="w-11 shrink-0" />}
           <button className="row flex-1 min-w-0 min-h-11 px-2 py-1.5 flex items-center gap-2.5 text-left" aria-label={c.path} aria-pressed={on} onClick={() => toggle(c)}>
             <Dot color={c.color} />
             <span className={`flex-1 min-w-0 ${on ? 'font-semibold' : ''}`}>{tree ? <span className="break-words">{nameOf(c.path)}</span> : <Path path={c.path} />}</span>
-            {hiding > 0 && <span className="text-xs text-accent whitespace-nowrap">{hiding === 1 ? '1 dentro' : `${hiding} dentro`}</span>}
+            {hiding > 0 && <span className="text-xs text-accent whitespace-nowrap">{tr`${hiding} dentro`}</span>}
             {on && <span className="text-accent text-lg leading-none">✓</span>}
           </button>
-          {c.memo && <button className="w-11 shrink-0 flex items-center justify-center" aria-expanded={memo === c.key} aria-label={`Memo de ${c.path}`} onClick={() => setMemo(memo === c.key ? '' : c.key)}><span className="w-5 h-5 rounded-full border border-muted text-muted text-xs leading-[18px] text-center">i</span></button>}
+          {c.memo && <button className="w-11 shrink-0 flex items-center justify-center" aria-expanded={memo === c.key} aria-label={tr`Memo de ${c.path}`} onClick={() => setMemo(memo === c.key ? '' : c.key)}><span className="w-5 h-5 rounded-full border border-muted text-muted text-xs leading-[18px] text-center">i</span></button>}
         </div>
         {c.memo && memo === c.key && <p className={`text-sm text-muted whitespace-pre-line break-words pb-2 pr-3 ${tree ? 'pl-[74px]' : 'pl-[30px]'}`}>{c.memo}</p>}
       </li>
@@ -110,31 +111,31 @@ export function Picker({ mark, tags, coding: { codes, recent, hidden, onCode }, 
   };
 
   return (
-    <dialog ref={dialog} aria-label="Códigos" onClose={onClose} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    <dialog ref={dialog} aria-label={tr`Códigos`} onClose={onClose} onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
       className="card m-0 fixed top-2 right-2 left-auto p-0 w-[460px] max-w-[calc(100vw-16px)] flex flex-col text-[#e8ecf3] text-base shadow-xl backdrop:bg-black/35" style={{ height: Math.min(room - 16, 760), maxHeight: 'none' }}>
       <div className="p-2 pl-4 flex items-center gap-3 shrink-0">
-        <h2 className="title shrink-0">Códigos</h2>
-        <p className="flex-1 min-w-0 truncate text-sm text-muted" role="status">{own.length ? own.map((t) => nameOf(pathOf(t))).join(', ') : 'Nenhum neste destaque'}</p>
+        <h2 className="title shrink-0">{tr`Códigos`}</h2>
+        <p className="flex-1 min-w-0 truncate text-sm text-muted" role="status">{own.length ? own.map((t) => nameOf(pathOf(t))).join(', ') : tr`Nenhum neste destaque`}</p>
         {/* The first that takes the focus: the search would open the keyboard. */}
-        <button className="btn btn-primary !text-sm h-11 !px-4" onClick={onClose}>Pronto</button>
+        <button className="btn btn-primary !text-sm h-11 !px-4" onClick={onClose}>{tr`Pronto`}</button>
       </div>
       <div className="px-2 pb-2 flex gap-2 shrink-0 border-b border-line">
-        <input className="field !text-base h-11" enterKeyHint="done" autoComplete="off" autoCapitalize="none" aria-label="Procurar ou criar um código" placeholder="Procure, ou escreva um novo: tema/subtema" value={said}
+        <input className="field !text-base h-11" enterKeyHint="done" autoComplete="off" autoCapitalize="none" aria-label={tr`Procurar ou criar um código`} placeholder={tr`Procure, ou escreva um novo: tema/subtema`} value={said}
           onChange={(e) => setSaid(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-        {said && <button className="btn !text-sm h-11 !px-4" onClick={() => setSaid('')}>Limpar</button>}
+        {said && <button className="btn !text-sm h-11 !px-4" onClick={() => setSaid('')}>{tr`Limpar`}</button>}
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2">
         {name ? (
           <ul>
             {found.map((c) => row(c, false))}
-            {fresh && <li><button className="row w-full min-h-11 px-2 py-1.5 text-left break-words" onClick={create}>Criar <b>{pathOf(fresh).split('/').join(' › ')}</b></button></li>}
-            {!fresh && !found.length && <li className="p-2 text-sm text-muted">Este nome é longo demais.</li>}
+            {fresh && <li><button className="row w-full min-h-11 px-2 py-1.5 text-left break-words" onClick={create}>{trn`Criar ${<b>{pathOf(fresh).split('/').join(' › ')}</b>}`}</button></li>}
+            {!fresh && !found.length && <li className="p-2 text-sm text-muted">{tr`Este nome é longo demais.`}</li>}
           </ul>
         ) : (
           <>
             {quick.length > 0 && (
-              <section aria-label="Recentes" className="mb-3">
-                <h3 className="label px-2">Recentes</h3>
+              <section aria-label={tr`Recentes`} className="mb-3">
+                <h3 className="label px-2">{tr`Recentes`}</h3>
                 <div className="flex flex-wrap gap-2 px-2">
                   {quick.map((c) => (
                     <button key={c.key} className={`btn !whitespace-normal !text-sm min-h-11 max-w-full flex items-center gap-2 text-left ${applied.includes(c.key) ? '!border-accent' : ''}`} aria-label={c.path} aria-pressed={applied.includes(c.key)} onClick={() => toggle(c)}>
@@ -144,10 +145,10 @@ export function Picker({ mark, tags, coding: { codes, recent, hidden, onCode }, 
                 </div>
               </section>
             )}
-            {quick.length > 0 && <h3 className="label px-2">Todos</h3>}
-            <ul aria-label="Todos">{codes.filter((c) => above(c.key).every((up) => branches.has(up))).map((c) => row(c, true))}</ul>
-            {!codes.length && <p className="p-2 text-sm text-muted">Ainda não há códigos aqui. Escreva o nome do primeiro, como <b>tema/subtema</b>; os do Zotero vêm quando você sincroniza.</p>}
-            {hidden && codes.length > 0 && <p className="p-2 text-sm text-muted">As cores e os memos não vieram: a sua chave não lê notas. Veja como resolver no painel Zotero.</p>}
+            {quick.length > 0 && <h3 className="label px-2">{tr`Todos`}</h3>}
+            <ul aria-label={tr`Todos`}>{codes.filter((c) => above(c.key).every((up) => branches.has(up))).map((c) => row(c, true))}</ul>
+            {!codes.length && <p className="p-2 text-sm text-muted">{trn`Ainda não há códigos aqui. Escreva o nome do primeiro, como ${<b>{tr`tema/subtema`}</b>}; os do Zotero vêm quando você sincroniza.`}</p>}
+            {hidden && codes.length > 0 && <p className="p-2 text-sm text-muted">{tr`As cores e os memos não vieram: a sua chave não lê notas. Veja como resolver no painel Zotero.`}</p>}
           </>
         )}
       </div>

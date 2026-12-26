@@ -2,6 +2,7 @@
 import type { Codebook } from './codes';
 import { Edit, Move, NewEdit, hasUnder, movedChange, movedState, movesOf } from './edits';
 import type { Koofr } from './koofr';
+import { tr } from './lang';
 import { Change, Saved, There, chosen, merge, nextChange, plan, same, settled } from './states';
 import type { Request } from './requests';
 import type { Order } from './shelf';
@@ -405,15 +406,15 @@ export async function safetyCopy(): Promise<File> {
   const at = new Date().toISOString();
   const books = (await allBooks()).map(({ id, title, authors, year, pdfSize }) => ({ id, title, authors, year, pdfSize }));
   const copy: Copy = { program: NAME, format: 1, at, books, changes: await allChanges(), requests: await leaving(), edits: await setting('edits') };
-  return new File([JSON.stringify(copy)], `cópia do leitor ${at.slice(0, 16).replace('T', ' ').replace(':', 'h')}.json`, { type: 'application/json' });
+  return new File([JSON.stringify(copy)], tr`cópia do leitor ${at.slice(0, 16).replace('T', ' ').replace(':', 'h')}.json`, { type: 'application/json' });
 }
 
 /** Puts back what a copy has. What is here is kept, unless the copy has something newer. */
 export async function restore(file: File): Promise<number> {
   let copy: Copy;
-  try { copy = JSON.parse(await file.text()); } catch { throw new Error(`“${file.name}” não é uma cópia do leitor.`); }
-  if (copy?.program !== NAME || !Array.isArray(copy.changes)) throw new Error(`“${file.name}” não é uma cópia do leitor.`);
-  if (copy.format !== 1) throw new Error('Esta cópia é de uma versão mais nova do leitor. Atualize-o primeiro.');
+  try { copy = JSON.parse(await file.text()); } catch { throw new Error(tr`“${file.name}” não é uma cópia do leitor.`); }
+  if (copy?.program !== NAME || !Array.isArray(copy.changes)) throw new Error(tr`“${file.name}” não é uma cópia do leitor.`);
+  if (copy.format !== 1) throw new Error(tr`Esta cópia é de uma versão mais nova do leitor. Atualize-o primeiro.`);
   const here = new Map((await allChanges()).map((c) => [`${c.book}/${c.key}`, c.at]));
   const newer = copy.changes.filter((c) => (here.get(`${c.book}/${c.key}`) ?? '') < c.at);
   // Only what was done: how it stood with Zotero then says nothing about now.

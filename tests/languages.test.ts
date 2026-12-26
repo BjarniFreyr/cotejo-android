@@ -97,10 +97,12 @@ test('a translator that breaks says so, can be tried again, and the passage can 
   await press('Fechar');
   await library();
   expect(await b.run<number>('engines')).toBe(0);
+  await press('Configurações');
   await b.until('what they take', async () => (await text()).includes('Os idiomas para traduzir ocupam'));
   await b.shot('languages');
   await press('Apagar os idiomas');
   await agree();
   await b.until('them to go', async () => !(await text()).includes('Os idiomas para traduzir'));
+  expect(await b.run('!!document.querySelector("dialog")')).toBe(true); // the question went, and not the settings
   fine();
 });

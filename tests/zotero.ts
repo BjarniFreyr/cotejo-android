@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { codebook, inZotero, pack } from './book';
 import { wait } from './browser';
-import { add, agree, at, b, folder, press, settled, text } from './setup';
+import { add, agree, at, b, folder, inSettings, press, settled, text } from './setup';
 
 export const KEY = 'aTestKey0123456789abcdef';
 export const ATTACHMENT = 'ATTACH22';
@@ -122,20 +122,24 @@ export async function addPack(marks: Marks = [], { made, attachment = ATTACHMENT
 export const inTheComputer = (key: string, where: Parameters<typeof inZotero>, more: Data = {}) =>
   zotero.edit(key, { itemType: 'annotation', parentItem: ATTACHMENT, annotationType: 'highlight', annotationComment: '', annotationColor: '#ffd400', tags: [], ...inZotero(...where), ...more });
 
-export const connectTo = async (sending = true) => {
+/** Connects the account, in the settings when it is in the library. */
+export const connectTo = (sending = true) => inSettings(async () => {
   await b.run('document.querySelector("[aria-label^=Chave]").focus()');
   await b.send('Input.insertText', { text: zotero.key });
   await press('Conectar');
   await b.until('the account', async () => (await text()).includes('leitora de teste'));
   if (sending) { await b.run('document.querySelector("input[type=checkbox]").click()'); await agree(); }
   await still();
-};
+});
 /** Until there is nothing going on with Zotero. */
 export async function still() {
-  await b.until('Zotero', () => b.run('[...document.querySelectorAll("button")].some((e) => e.innerText === "Sincronizar agora" && !e.disabled)'));
+  await b.until('Zotero', () => b.run(`(() => {
+    const button = [...document.querySelectorAll('button')].find((e) => /^Sincroniza(r agora|ndo…)$/.test(e.innerText));
+    return button ? !button.disabled : !document.querySelector('[data-connection=busy]');
+  })()`));
   await wait(150);
 }
-export async function syncNow() { await press('Sincronizar agora'); await wait(100); await still(); }
+export const syncNow = () => inSettings(async () => { await b.until('the account', () => b.run('document.body.innerText.includes("Sincronizar agora")')); await press('Sincronizar agora'); await wait(100); await still(); });
 /** The book, opened from the library, with the panel of Zotero on the side. */
 export async function read() { await press('An Invented Book'); await settled(); }
 export const panel = async () => { if (!(await b.run('!!document.querySelector("[aria-label=Zotero]")'))) await press('Zotero'); await still(); };

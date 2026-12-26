@@ -1,6 +1,7 @@
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import PdfWorker from 'pdfjs-dist/legacy/build/pdf.worker.mjs?worker&inline';
+import { tr } from './lang';
 
 export type { PDFDocumentProxy };
 
@@ -13,7 +14,7 @@ const FILES = import.meta.glob<string>(
 class Inside {
   async fetch({ filename }: { filename: string }) {
     const found = Object.entries(FILES).find(([path]) => path.endsWith(`/${filename}`));
-    if (!found) throw new Error(`Falta ${filename}`);
+    if (!found) throw new Error(tr`Falta ${filename}`);
     return Uint8Array.from(atob(found[1].slice(found[1].indexOf(',') + 1)), (c) => c.charCodeAt(0));
   }
 }

@@ -1,17 +1,18 @@
 // What is asked of the translator, as data: it has no page, database or network. It is worked out as `translation.py` of Cotejo does, but for the
 // context, which this translator does not take.
 import type { Page } from './book';
+import { tr } from './lang';
 import { textOf } from './marks';
 import type { Range } from './text';
 
 /** The words are those of `LANGUAGE_WORDS`, in `engine.py` of Cotejo. */
 export const LANGUAGES = {
-  pt: ['português', 'que não uma para com dos como pelo são também sua mais foi ao das'],
-  en: ['inglês', 'the of and to that was with for his were which from had by not'],
-  es: ['espanhol', 'que una para con los del como por las también su más fue y el'],
-  fr: ['francês', 'les des une dans que pour qui par sur est plus au avec du pas'],
-  de: ['alemão', 'der die und den von das mit sich des auf für ist nicht ein dem'],
-  it: ['italiano', 'che di della una per con sono del dei nel gli più alla le non'],
+  pt: [tr`português`, 'que não uma para com dos como pelo são também sua mais foi ao das'],
+  en: [tr`inglês`, 'the of and to that was with for his were which from had by not'],
+  es: [tr`espanhol`, 'que una para con los del como por las también su más fue y el'],
+  fr: [tr`francês`, 'les des une dans que pour qui par sur est plus au avec du pas'],
+  de: [tr`alemão`, 'der die und den von das mit sich des auf für ist nicht ein dem'],
+  it: [tr`italiano`, 'che di della una per con sono del dei nel gli più alla le non'],
 } as const;
 export type Language = keyof typeof LANGUAGES;
 export const ALL = Object.keys(LANGUAGES) as Language[];

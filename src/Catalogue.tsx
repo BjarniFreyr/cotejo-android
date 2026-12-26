@@ -4,19 +4,19 @@ import type { Book } from './book';
 import { Code, above, clean, keyOf, nameOf, pathOf, search, tagFor } from './codes';
 import { useConfirm } from './Confirm';
 import { CODE_COLORS, Move, NewEdit, below, countCodes, moveTo, removal, shownCodes } from './edits';
+import { many, number, tr } from './lang';
 import { Chip, Count, Field, Kept, useAsked } from './Lists';
 import { Dot, Path } from './Picker';
 import { ALL_MARKS, NO_CODE, filterMarks, marksOf } from './search';
 import { Box } from './View';
 
 const pretty = (path: string) => path.split('/').join(' › ');
-const many = (n: number, one: string, more: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? one : more}`;
 
 /** The two ways of seeing the highlights: one after the other, or by the codes they have. */
 export const MarkViews = ({ codes, onCodes }: { codes: boolean; onCodes: (codes: boolean) => void }) => (
-  <div className="flex gap-2 mb-2" role="group" aria-label="Ver os destaques">
-    <Chip on={!codes} onClick={() => onCodes(false)}>Lista</Chip>
-    <Chip on={codes} onClick={() => onCodes(true)}>Códigos</Chip>
+  <div className="flex gap-2 mb-2" role="group" aria-label={tr`Ver os destaques`}>
+    <Chip on={!codes} onClick={() => onCodes(false)}>{tr`Lista`}</Chip>
+    <Chip on={codes} onClick={() => onCodes(true)}>{tr`Códigos`}</Chip>
   </div>
 );
 
@@ -60,39 +60,39 @@ export function Catalogue({ book, codes, kept, hide, blocked, waiting, onHide, o
   });
   const tick = (on: boolean, faded = false) => <span className={`w-5 h-5 shrink-0 rounded border text-sm leading-[18px] text-center ${on ? 'bg-[#1d5fb8] border-[#1d5fb8] text-white' : 'border-muted'} ${faded ? 'opacity-50' : ''}`} aria-hidden>{on ? '✓' : ''}</span>;
   return (
-    <section ref={root} aria-label="Códigos" data-said={said}>
-      {codes.length > 0 && <Field key={cleared} name="Buscar um código" value={said} onSay={(said) => ask({ said })} />}
+    <section ref={root} aria-label={tr`Códigos`} data-said={said}>
+      {codes.length > 0 && <Field key={cleared} name={tr`Buscar um código`} value={said} onSay={(said) => ask({ said })} />}
       <div className={`flex flex-wrap gap-2 py-2 [&_.btn]:!text-sm [&_.btn]:min-h-10 ${picking ? 'sticky -top-4 z-10 bg-card' : ''}`}>
         {picking ? (
           <>
-            <button className="btn btn-primary !px-3" disabled={!picked.length} onClick={() => onChoose(picked)}>{picked.length ? `Ver ${many(listed, 'destaque', 'destaques')}` : 'Escolha códigos'}</button>
-            <button className="btn !px-3" onClick={() => { pick({ codes: [] }); ask({ picking: false }); }}>Cancelar</button>
+            <button className="btn btn-primary !px-3" disabled={!picked.length} onClick={() => onChoose(picked)}>{picked.length ? listed === 1 ? tr`Ver 1 destaque` : tr`Ver ${number(listed)} destaques` : tr`Escolha códigos`}</button>
+            <button className="btn !px-3" onClick={() => { pick({ codes: [] }); ask({ picking: false }); }}>{tr`Cancelar`}</button>
           </>
         ) : (
           <>
-            <button className="btn btn-primary !px-3" disabled={!!blocked} onClick={() => onOpen({ under: '' })}>+ Novo</button>
-            {codes.length > 1 && <button className="btn !px-3" onClick={() => { pick({ codes: [] }); ask({ picking: true }); }}>Selecionar</button>}
+            <button className="btn btn-primary !px-3" disabled={!!blocked} onClick={() => onOpen({ under: '' })}>+ {tr`Novo##código`}</button>
+            {codes.length > 1 && <button className="btn !px-3" onClick={() => { pick({ codes: [] }); ask({ picking: true }); }}>{tr`Selecionar`}</button>}
           </>
         )}
         {parents.size > 0 && !found && (
           <div className="flex gap-2 ml-auto">
-            <button className="btn w-10 !px-0 flex items-center justify-center" aria-label="Expandir todos" title="Expandir todos" disabled={[...parents].every((key) => open.has(key))} onClick={() => ask({ open: new Set(parents) })}><Icon d="M6 7l4-4 4 4M6 13l4 4 4-4" /></button>
-            <button className="btn w-10 !px-0 flex items-center justify-center" aria-label="Recolher todos" title="Recolher todos" disabled={!open.size} onClick={() => ask({ open: new Set() })}><Icon d="M6 3l4 4 4-4M6 17l4-4 4 4" /></button>
+            <button className="btn w-10 !px-0 flex items-center justify-center" aria-label={tr`Expandir todos`} title={tr`Expandir todos`} disabled={[...parents].every((key) => open.has(key))} onClick={() => ask({ open: new Set(parents) })}><Icon d="M6 7l4-4 4 4M6 13l4 4 4-4" /></button>
+            <button className="btn w-10 !px-0 flex items-center justify-center" aria-label={tr`Recolher todos`} title={tr`Recolher todos`} disabled={!open.size} onClick={() => ask({ open: new Set() })}><Icon d="M6 3l4 4 4-4M6 17l4-4 4 4" /></button>
           </div>
         )}
       </div>
       {blocked && <p className="text-sm text-muted mt-3">{blocked}</p>}
-      {!codes.length ? <p className="text-sm text-muted mt-3">Ainda não há códigos. Crie o primeiro aqui, ou ao tocar num destaque.</p>
+      {!codes.length ? <p className="text-sm text-muted mt-3">{tr`Ainda não há códigos. Crie o primeiro aqui, ou ao tocar num destaque.`}</p>
         : (
           <div className="flex items-center gap-2">
-            <div className="flex-1 min-w-0"><Count>{picked.length > 0 && picking && `${many(picked.length, 'escolhido', 'escolhidos')} · `}{many(codes.length, 'código', 'códigos')} · {codes.filter((c) => counts.has(c.key)).length.toLocaleString('pt-BR')} neste livro{hidden > 0 && ` · ${many(hidden, 'oculto', 'ocultos')}`}{waiting > 0 && ` · ${many(waiting, 'mudança espera', 'mudanças esperam')} o envio`}</Count></div>
-            <Chip on={hide} onClick={() => { ask({ made: [] }); onHide(!hide); }}>Ocultar vazios</Chip>
+            <div className="flex-1 min-w-0"><Count>{[picked.length > 0 && picking && many(picked.length, tr`escolhido##código`, tr`escolhidos##códigos`), many(codes.length, tr`código`, tr`códigos`), tr`${number(codes.filter((c) => counts.has(c.key)).length)} neste livro`, hidden > 0 && many(hidden, tr`oculto`, tr`ocultos`), waiting > 0 && many(waiting, tr`mudança espera o envio`, tr`mudanças esperam o envio`)].filter(Boolean).join(' · ')}</Count></div>
+            <Chip on={hide} onClick={() => { ask({ made: [] }); onHide(!hide); }}>{tr`Ocultar vazios`}</Chip>
           </div>
         )}
       {bare > 0 && !found && (
-        <button className="row w-full min-h-11 px-2 py-1.5 flex items-center gap-2.5 text-left text-sm text-muted" aria-pressed={picking ? picked.includes(NO_CODE) : undefined} onClick={() => (picking ? choose(NO_CODE) : onChoose([NO_CODE]))}><span className="flex-1">Destaques sem código</span><span className="tabular-nums">{bare}</span>{picking && <span className="w-11 -mr-2 flex justify-center">{tick(picked.includes(NO_CODE))}</span>}</button>
+        <button className="row w-full min-h-11 px-2 py-1.5 flex items-center gap-2.5 text-left text-sm text-muted" aria-pressed={picking ? picked.includes(NO_CODE) : undefined} onClick={() => (picking ? choose(NO_CODE) : onChoose([NO_CODE]))}><span className="flex-1">{tr`Destaques sem código`}</span><span className="tabular-nums">{bare}</span>{picking && <span className="w-11 -mr-2 flex justify-center">{tick(picked.includes(NO_CODE))}</span>}</button>
       )}
-      <ul aria-label="Códigos">
+      <ul aria-label={tr`Códigos`}>
         {shown.map((c) => {
           const n = counts.get(c.key) ?? 0;
           const inside = parents.has(c.key);
@@ -101,8 +101,8 @@ export function Catalogue({ book, codes, kept, hide, blocked, waiting, onHide, o
           const on = picking && (within || picked.includes(c.key));
           return (
             <li key={c.key} data-tree={c.key} className="flex items-stretch border-b border-line scroll-my-16" style={{ paddingLeft: Math.min(above(c.key).length, 5) * 16 }}>
-              {inside && !found ? <button className="w-10 shrink-0 text-2xl leading-none text-muted" aria-expanded={isOpen} aria-label={`${isOpen ? 'Recolher' : 'Expandir'} ${pretty(c.path)}`} onClick={() => turn(c.key)}>{isOpen ? '▾' : '▸'}</button> : <span className="w-10 shrink-0" />}
-              <button className={`row flex-1 min-w-0 min-h-11 pr-1 py-1.5 flex items-center gap-2 text-left text-sm ${n ? '' : 'text-muted'}`} aria-label={`${picking ? 'Escolher' : 'Ver'} ${pretty(c.path)}`} aria-pressed={picking ? on : undefined} disabled={within} onClick={() => (picking ? choose(c.key) : onChoose([c.key]))}>
+              {inside && !found ? <button className="w-10 shrink-0 text-2xl leading-none text-muted" aria-expanded={isOpen} aria-label={isOpen ? tr`Recolher ${pretty(c.path)}` : tr`Expandir ${pretty(c.path)}`} onClick={() => turn(c.key)}>{isOpen ? '▾' : '▸'}</button> : <span className="w-10 shrink-0" />}
+              <button className={`row flex-1 min-w-0 min-h-11 pr-1 py-1.5 flex items-center gap-2 text-left text-sm ${n ? '' : 'text-muted'}`} aria-label={picking ? tr`Escolher ${pretty(c.path)}` : tr`Ver ${pretty(c.path)}`} aria-pressed={picking ? on : undefined} disabled={within} onClick={() => (picking ? choose(c.key) : onChoose([c.key]))}>
                 <Dot color={c.color} />
                 <span className="flex-1 min-w-0">
                   <span className="block break-words">{nameOf(c.path)}</span>
@@ -111,12 +111,12 @@ export function Catalogue({ book, codes, kept, hide, blocked, waiting, onHide, o
                 <span className="tabular-nums text-muted">{n || ''}</span>
                 {picking && <span className="w-10 flex justify-center">{tick(on, within)}</span>}
               </button>
-              {!picking && <button className="w-11 shrink-0 text-xl leading-none text-muted disabled:opacity-40" disabled={!!blocked} aria-label={`Editar ${pretty(c.path)}`} aria-haspopup="dialog" onClick={() => onOpen({ key: c.key })}>⋮</button>}
+              {!picking && <button className="w-11 shrink-0 text-xl leading-none text-muted disabled:opacity-40" disabled={!!blocked} aria-label={tr`Editar ${pretty(c.path)}`} aria-haspopup="dialog" onClick={() => onOpen({ key: c.key })}>⋮</button>}
             </li>
           );
         })}
       </ul>
-      {codes.length > 0 && !shown.length && <p className="text-sm text-muted">{found ? 'Nenhum código com esse nome' : 'Nenhum código neste livro'}{hide && found ? ' neste livro' : ''}.</p>}
+      {codes.length > 0 && !shown.length && <p className="text-sm text-muted">{!found ? tr`Nenhum código neste livro.` : hide ? tr`Nenhum código com esse nome neste livro.` : tr`Nenhum código com esse nome.`}</p>}
     </section>
   );
 }
@@ -129,10 +129,10 @@ export type Opened = { key: string } | { under: string };
 export type OnEdit = (edits: NewEdit[], said: string, back: NewEdit[] | null) => Promise<boolean>;
 
 function Colors({ value, onPick }: { value: string; onPick: (color: string) => void }) {
-  const others = value && !CODE_COLORS.some(([c]) => c === value) ? [[value, `cor ${value}`]] : [];
+  const others = value && !CODE_COLORS.some(([c]) => c === value) ? [[value, tr`cor ${value}`]] : [];
   return (
-    <div className="flex flex-wrap" role="group" aria-label="Cor do código">
-      {[['', 'sem cor'], ...CODE_COLORS, ...others].map(([c, name]) => (
+    <div className="flex flex-wrap" role="group" aria-label={tr`Cor do código`}>
+      {[['', tr`sem cor`], ...CODE_COLORS, ...others].map(([c, name]) => (
         <button key={c} type="button" className={`${others.length ? 'w-1/7' : 'w-1/12 small:portrait:w-1/6'} h-10 flex items-center justify-center`} aria-label={name[0].toUpperCase() + name.slice(1)} aria-pressed={value === c} onClick={() => onPick(c)}>
           <span className={`w-7 h-7 rounded-full leading-[26px] text-center text-muted ${c ? '' : 'border border-muted'} ${value === c ? 'outline-2 outline-offset-2 outline-white' : ''}`} style={{ background: c || 'transparent' }}>{c ? '' : '×'}</span>
         </button>
@@ -165,7 +165,7 @@ export function CodeBox({ of, codes: now, uses: count, onEdit, onOpen, onClose }
 
   // Closing it by a slip would lose a memo that was being written. The box may be closed already, by the gesture of going back: then it is shown again.
   const close = async () => {
-    if (!dirty || await confirm({ title: 'Sair sem guardar?', said: ['O que você escreveu neste código se perde.'], yes: 'Sair sem guardar', danger: true })) onClose();
+    if (!dirty || await confirm({ title: tr`Sair sem guardar?`, said: [tr`O que você escreveu neste código se perde.`], yes: tr`Sair sem guardar`, danger: true })) onClose();
     else setTurn((n) => n + 1);
   };
   /** One thing at a time, however many touches. */
@@ -178,11 +178,11 @@ export function CodeBox({ of, codes: now, uses: count, onEdit, onOpen, onClose }
 
   const create = (another: boolean) => once(async () => {
     const tag = tagFor(path, codes.map((c) => c.tag));
-    if (!path) throw new Error('Escreva o nome do código.');
-    if (!tag) throw new Error('Este nome é longo demais.');
-    if (codes.some((c) => c.key === keyOf(tag))) throw new Error('Já existe um código com esse nome.');
+    if (!path) throw new Error(tr`Escreva o nome do código.`);
+    if (!tag) throw new Error(tr`Este nome é longo demais.`);
+    if (codes.some((c) => c.key === keyOf(tag))) throw new Error(tr`Já existe um código com esse nome.`);
     const { color } = form;
-    const done = await onEdit([{ what: 'create', tag }, ...(color || memo ? [{ what: 'describe', tag, color, memo } as const] : [])], `Código criado: ${pretty(pathOf(tag))}`, [removal(codes, keyOf(tag))]);
+    const done = await onEdit([{ what: 'create', tag }, ...(color || memo ? [{ what: 'describe', tag, color, memo } as const] : [])], tr`Código criado: ${pretty(pathOf(tag))}`, [removal(codes, keyOf(tag))]);
     if (!done) return;
     if (!another) return onClose();
     setMade(pretty(pathOf(tag)));
@@ -192,17 +192,18 @@ export function CodeBox({ of, codes: now, uses: count, onEdit, onOpen, onClose }
 
   const uses = async (key: string) => {
     const n = await count(key);
-    return n ? `Nos livros deste aparelho, ${many(n, 'destaque tem', 'destaques têm')} este código${own.length ? ' ou um dos que estão dentro dele' : ''}. Os do resto da sua biblioteca do Zotero mudam também.` : 'Nenhum destaque dos livros deste aparelho tem este código. Se houver no resto da sua biblioteca do Zotero, eles mudam também.';
+    const these = own.length ? many(n, tr`destaque tem este código ou um dos que estão dentro dele`, tr`destaques têm este código ou um dos que estão dentro dele`) : many(n, tr`destaque tem este código`, tr`destaques têm este código`);
+    return n ? tr`Nos livros deste aparelho, ${these}. Os do resto da sua biblioteca do Zotero mudam também.` : tr`Nenhum destaque dos livros deste aparelho tem este código. Se houver no resto da sua biblioteca do Zotero, eles mudam também.`;
   };
-  const LAST = 'Dá para desfazer só enquanto isto não vai ao Zotero.';
+  const LAST = tr`Dá para desfazer só enquanto isto não vai ao Zotero.`;
   const join = async (move: Move) => {
     const target = codes.find((c) => c.key === move.to!.toLowerCase())!;
     return confirm({
-      title: `Mesclar “${pretty(code!.path)}” em “${pretty(target.path)}”?`, yes: 'Mesclar',
+      title: tr`Mesclar “${pretty(code!.path)}” em “${pretty(target.path)}”?`, yes: tr`Mesclar`,
       said: [
         await uses(code!.key),
-        ...(own.length ? [own.length === 1 ? `“${nameOf(own[0].path)}”, que está dentro dele, vai junto.` : `Os ${own.length} códigos que estão dentro dele vão junto.`] : []),
-        `Fica o nome “${pretty(target.path)}”${target.color ? ', com a cor dele' : ''}. ${code!.memo && target.memo ? 'Os dois memos ficam, um depois do outro.' : ''}`.trim(), LAST,
+        ...(own.length ? [own.length === 1 ? tr`“${nameOf(own[0].path)}”, que está dentro dele, vai junto.` : tr`Os ${own.length} códigos que estão dentro dele vão junto.`] : []),
+        [target.color ? tr`Fica o nome “${pretty(target.path)}”, com a cor dele.` : tr`Fica o nome “${pretty(target.path)}”.`, code!.memo && target.memo && tr`Os dois memos ficam, um depois do outro.`].filter(Boolean).join(' '), LAST,
       ],
     });
   };
@@ -222,69 +223,69 @@ export function CodeBox({ of, codes: now, uses: count, onEdit, onOpen, onClose }
       ...(color || text ? [{ what: 'describe', tag, color: code!.color, memo: code!.memo } as const] : []),
       ...(form.children ? own.map((c) => ({ what: 'describe', tag: c.tag, color: c.color }) as const) : []),
     ];
-    if (await onEdit(edits, moved?.joins ? 'Códigos mesclados' : 'Código mudado', back)) onClose();
+    if (await onEdit(edits, moved?.joins ? tr`Códigos mesclados` : tr`Código mudado`, back)) onClose();
   });
   const remove = () => once(async () => {
     if (!(await confirm({
-      title: `Excluir o código “${pretty(code!.path)}”?`, yes: 'Excluir', danger: true,
-      said: [...(own.length ? [own.length === 1 ? `“${nameOf(own[0].path)}”, que está dentro dele, também é excluído.` : `Os ${own.length} códigos que estão dentro dele também são excluídos.`] : []), await uses(code!.key), `Os destaques ficam, sem ${own.length ? 'esses códigos' : 'ele'}. ${LAST}`],
+      title: tr`Excluir o código “${pretty(code!.path)}”?`, yes: tr`Excluir`, danger: true,
+      said: [...(own.length ? [own.length === 1 ? tr`“${nameOf(own[0].path)}”, que está dentro dele, também é excluído.` : tr`Os ${own.length} códigos que estão dentro dele também são excluídos.`] : []), await uses(code!.key), `${own.length ? tr`Os destaques ficam, sem esses códigos.` : tr`Os destaques ficam, sem ele.`} ${LAST}`],
     }))) return;
-    if (await onEdit([removal(codes, code!.key)], 'Código excluído', null)) onClose();
+    if (await onEdit([removal(codes, code!.key)], tr`Código excluído`, null)) onClose();
   });
   if (joining && code) return <>{box}<Join code={code} codes={parents} onBack={() => setJoining(false)} onChoose={(target) => once(async () => {
     const { move } = moveTo(codes, code.key, target.path)!;
-    if (await join(move) && await onEdit([move], 'Códigos mesclados', null)) onClose();
+    if (await join(move) && await onEdit([move], tr`Códigos mesclados`, null)) onClose();
   })} problem={problem} /></>;
 
   const submit = (e: FormEvent) => { e.preventDefault(); if (code) save(); else create(false); };
   return (
     <>
       {box}
-      <Box key={turn} name={code ? 'Editar o código' : 'Novo código'} className="left-auto right-2 w-[480px]" first={code ? undefined : name} onClose={close}>
+      <Box key={turn} name={code ? tr`Editar o código` : tr`Novo código`} className="left-auto right-2 w-[480px]" first={code ? undefined : name} onClose={close}>
         <form className="space-y-4 [&_.field]:!text-base" onSubmit={submit}>
-          <h2 className="title break-words">{code ? pretty(code.path) : 'Novo código'}</h2>
+          <h2 className="title break-words">{code ? pretty(code.path) : tr`Novo código`}</h2>
           {code && (
             <div className="flex flex-wrap gap-2">
-              <button type="button" className="btn" disabled={dirty} onClick={() => onOpen({ under: code.key })}>Novo subcódigo</button>
-              {parents.length > 0 && <button type="button" className="btn" disabled={dirty} onClick={() => { setProblem(''); setJoining(true); }}>Mesclar com outro…</button>}
-              <button type="button" className="btn btn-danger" disabled={dirty} onClick={remove}>Excluir</button>
+              <button type="button" className="btn" disabled={dirty} onClick={() => onOpen({ under: code.key })}>{tr`Novo subcódigo`}</button>
+              {parents.length > 0 && <button type="button" className="btn" disabled={dirty} onClick={() => { setProblem(''); setJoining(true); }}>{tr`Mesclar com outro…`}</button>}
+              <button type="button" className="btn btn-danger" disabled={dirty} onClick={remove}>{tr`Excluir`}</button>
             </div>
           )}
           <div className="flex flex-wrap gap-3">
             <div className="flex-1 min-w-44">
-              <label className="label" htmlFor="nome-do-codigo">Nome</label>
-              <input ref={name} id="nome-do-codigo" className="field h-11" autoComplete="off" autoCapitalize="none" enterKeyHint="done" placeholder={code ? undefined : 'Um tema, ou tema/subtema'} value={form.name} onChange={(e) => change({ name: e.target.value })}
+              <label className="label" htmlFor="nome-do-codigo">{tr`Nome`}</label>
+              <input ref={name} id="nome-do-codigo" className="field h-11" autoComplete="off" autoCapitalize="none" enterKeyHint="done" placeholder={code ? undefined : tr`Um tema, ou tema/subtema`} value={form.name} onChange={(e) => change({ name: e.target.value })}
                 onKeyDown={(e) => { if (e.key === 'Enter' && code) { e.preventDefault(); e.currentTarget.blur(); } }} />
             </div>
             {parents.length > 0 && (
               <div className="flex-1 min-w-44">
-                <label className="label" htmlFor="dentro-de">Dentro de</label>
+                <label className="label" htmlFor="dentro-de">{tr`Dentro de`}</label>
                 <select id="dentro-de" className="field h-11" value={form.under} onChange={(e) => change({ under: e.target.value })}>
-                  <option value="">Nenhum outro</option>
+                  <option value="">{tr`Nenhum outro`}</option>
                   {parents.map((c) => <option key={c.key} value={c.key}>{pretty(c.path)}</option>)}
                 </select>
               </div>
             )}
           </div>
           <div>
-            <p className="label">Cor</p>
+            <p className="label">{tr`Cor`}</p>
             <Colors value={form.color} onPick={(color) => change({ color })} />
             {own.length > 0 && (
               <label className="flex items-center gap-3 min-h-10 text-sm">
                 <input type="checkbox" className="w-5 h-5" checked={form.children} onChange={(e) => change({ children: e.target.checked })} />
-                <span>{own.length === 1 ? 'Também no código que está dentro dele' : `Também nos ${own.length} códigos que estão dentro dele`}</span>
+                <span>{own.length === 1 ? tr`Também no código que está dentro dele` : tr`Também nos ${own.length} códigos que estão dentro dele`}</span>
               </label>
             )}
           </div>
           <div>
-            <label className="label" htmlFor="memo-do-codigo">Memo</label>
-            <textarea id="memo-do-codigo" className="field" rows={code?.memo ? 4 : 3} placeholder="O que este código quer dizer, e quando usá-lo" value={form.memo} onChange={(e) => change({ memo: e.target.value })} />
+            <label className="label" htmlFor="memo-do-codigo">{tr`Memo`}</label>
+            <textarea id="memo-do-codigo" className="field" rows={code?.memo ? 4 : 3} placeholder={tr`O que este código quer dizer, e quando usá-lo`} value={form.memo} onChange={(e) => change({ memo: e.target.value })} />
           </div>
-          {problem ? <p className="error" role="alert">{problem}</p> : made && !form.name && <p className="text-sm text-muted" role="status">Criado: {made}. Escreva o próximo.</p>}
+          {problem ? <p className="error" role="alert">{problem}</p> : made && !form.name && <p className="text-sm text-muted" role="status">{tr`Criado: ${made}. Escreva o próximo.`}</p>}
           <div className="flex flex-wrap justify-end gap-2">
-            {!code && <button type="button" className="btn" onClick={() => create(true)}>Criar e continuar</button>}
-            <button type="button" className="btn" onClick={close}>{!code && made ? 'Pronto' : 'Cancelar'}</button>
-            <button className="btn btn-primary !px-5" disabled={!!code && !dirty}>{code ? 'Guardar' : 'Criar'}</button>
+            {!code && <button type="button" className="btn" onClick={() => create(true)}>{tr`Criar e continuar`}</button>}
+            <button type="button" className="btn" onClick={close}>{!code && made ? tr`Pronto` : tr`Cancelar`}</button>
+            <button className="btn btn-primary !px-5" disabled={!!code && !dirty}>{code ? tr`Guardar` : tr`Criar`}</button>
           </div>
         </form>
       </Box>
@@ -297,17 +298,17 @@ function Join({ code, codes, problem, onChoose, onBack }: { code: Code; codes: C
   const [said, setSaid] = useState('');
   const found = clean(said) ? search(codes, said) : codes;
   return (
-    <Box name="Mesclar códigos" className="left-auto right-2 w-[480px]" onClose={onBack}>
-      <h2 className="title break-words">Mesclar “{pretty(code.path)}” em qual?</h2>
-      <p className="text-sm text-muted">Os destaques passam a ter o código que você escolher, e este deixa de existir.</p>
+    <Box name={tr`Mesclar códigos`} className="left-auto right-2 w-[480px]" onClose={onBack}>
+      <h2 className="title break-words">{tr`Mesclar “${pretty(code.path)}” em qual?`}</h2>
+      <p className="text-sm text-muted">{tr`Os destaques passam a ter o código que você escolher, e este deixa de existir.`}</p>
       <div className="flex gap-2">
-        <input className="field !text-base h-11 min-w-0" enterKeyHint="search" autoComplete="off" autoCapitalize="none" aria-label="Procurar o outro código" placeholder="Procurar o outro código" value={said} onChange={(e) => setSaid(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-        <button className="btn" onClick={onBack}>Voltar</button>
+        <input className="field !text-base h-11 min-w-0" enterKeyHint="search" autoComplete="off" autoCapitalize="none" aria-label={tr`Procurar o outro código`} placeholder={tr`Procurar o outro código`} value={said} onChange={(e) => setSaid(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+        <button className="btn" onClick={onBack}>{tr`Voltar`}</button>
       </div>
       {problem && <p className="error" role="alert">{problem}</p>}
       <ul>
-        {found.map((c) => <li key={c.key}><button className="row w-full min-h-11 px-2 py-1.5 flex items-center gap-2.5 text-left" aria-label={`Mesclar em ${pretty(c.path)}`} onClick={() => onChoose(c)}><Dot color={c.color} /><Path path={c.path} /></button></li>)}
-        {!found.length && <li className="p-2 text-sm text-muted">Nenhum código com esse nome.</li>}
+        {found.map((c) => <li key={c.key}><button className="row w-full min-h-11 px-2 py-1.5 flex items-center gap-2.5 text-left" aria-label={tr`Mesclar em ${pretty(c.path)}`} onClick={() => onChoose(c)}><Dot color={c.color} /><Path path={c.path} /></button></li>)}
+        {!found.length && <li className="p-2 text-sm text-muted">{tr`Nenhum código com esse nome.`}</li>}
       </ul>
     </Box>
   );

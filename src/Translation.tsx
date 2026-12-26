@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Page } from './book';
+import { LANG, tr } from './lang';
 import { setSetting, setting } from './store';
 import type { Range } from './text';
 import { ALL, LANGUAGES, LONGEST, Language, askedOf, bitsOf, marked, unmarked } from './translate';
@@ -10,8 +11,8 @@ type Step = 'waiting' | 'ask' | 'bringing' | 'done' | 'which' | 'same' | 'long' 
 const nameOf = (l: Language) => LANGUAGES[l][0];
 
 const WHY: Partial<Record<Step, string>> = {
-  which: 'Não reconheci o idioma do trecho. Escolha-o acima.',
-  long: 'O trecho é longo demais para traduzir de uma vez. Escolha um menor.',
+  which: tr`Não reconheci o idioma do trecho. Escolha-o acima.`,
+  long: tr`O trecho é longo demais para traduzir de uma vez. Escolha um menor.`,
 };
 
 /** The translation of what is chosen, in the place of its bar: the passage stays chosen, and closing this brings the bar back. */
@@ -27,7 +28,7 @@ export function Translation({ pages, range, epub, onCopy, onClose }: { pages: Pa
   const [sentence, setSentence] = useState<ReturnType<typeof unmarked>['sentence']>([]); // that of a word
   const turn = useRef(0); // what an earlier choice of languages still brings is not shown
 
-  useEffect(() => { setting('translateInto').catch(() => undefined).then((l) => setInto(l ?? 'pt')); }, []);
+  useEffect(() => { setting('translateInto').catch(() => undefined).then((l) => setInto(l ?? LANG)); }, []);
   useEffect(() => onDownload(setPart), []);
   useEffect(() => () => { turn.current = -1; }, []);
 
@@ -68,7 +69,7 @@ export function Translation({ pages, range, epub, onCopy, onClose }: { pages: Pa
       setStep('done');
     } catch (e) {
       if (!still()) return;
-      setWhy(e instanceof Failed ? e.message : 'Não consegui traduzir.');
+      setWhy(e instanceof Failed ? e.message : tr`Não consegui traduzir.`);
       setStep('failed');
     }
   };
@@ -77,35 +78,35 @@ export function Translation({ pages, range, epub, onCopy, onClose }: { pages: Pa
   const mb = `${Math.max(1, Math.round(size / 2 ** 20))} MB`;
   const select = (name: string, value: Language | null, onChange: (l: Language) => void) => (
     <select className="field !text-sm h-11 min-w-0 flex-1" aria-label={name} value={value ?? ''} onChange={(e) => onChange(e.target.value as Language)}>
-      {!value && <option value="" disabled>idioma…</option>}
+      {!value && <option value="" disabled>{tr`idioma…`}</option>}
       {ALL.map((l) => <option key={l} value={l}>{nameOf(l)}</option>)}
     </select>
   );
   return (
     <>
       <div className="flex items-center gap-1.5 shrink-0">
-        {select('Traduzir de', from, setFrom)}
+        {select(tr`Traduzir de`, from, setFrom)}
         <span aria-hidden className="text-muted">→</span>
-        {select('Traduzir para', into, (l) => { setInto(l); setSetting('translateInto', l).catch(() => {}); })}
-        <button className="btn w-11 h-11 shrink-0" aria-label="Fechar a tradução" onClick={onClose}>✕</button>
+        {select(tr`Traduzir para`, into, (l) => { setInto(l); setSetting('translateInto', l).catch(() => {}); })}
+        <button className="btn w-11 h-11 shrink-0" aria-label={tr`Fechar a tradução`} onClick={onClose}>✕</button>
       </div>
       <div className="min-h-0 overflow-y-auto overscroll-contain space-y-2 px-1.5" data-translation={step}>
         {said && <p className={`quote ${sentence.length ? 'font-semibold' : ''}`}>{said}</p>}
         {sentence.length > 0 && <p className="quote border-t border-line pt-2">{sentence.map((s, i) => (s.on ? <b key={i} className="text-white">{s.text}</b> : s.text))}</p>}
-        {step === 'waiting' && <p className="text-sm text-muted">Traduzindo…</p>}
-        {step === 'bringing' && <p className="text-sm text-muted tabular-nums">Baixando os idiomas… {Math.floor(part * 100)}%. Pode fechar esta caixa e continuar a ler.</p>}
-        {step === 'ask' && <p className="text-sm">Para traduzir de {nameOf(from!)} para {nameOf(into!)}, é preciso baixar {mb}, do tradutor do Firefox. É só uma vez: depois funciona sem internet, e o texto não sai do aparelho.{!navigator.onLine && ' Agora este aparelho está sem internet.'}</p>}
-        {step === 'same' && <p className="text-sm">O trecho parece já estar em {nameOf(into!)}. Se não está, escolha acima de qual idioma traduzir.</p>}
+        {step === 'waiting' && <p className="text-sm text-muted">{tr`Traduzindo…`}</p>}
+        {step === 'bringing' && <p className="text-sm text-muted tabular-nums">{tr`Baixando os idiomas… ${Math.floor(part * 100)}%. Pode fechar esta caixa e continuar a ler.`}</p>}
+        {step === 'ask' && <p className="text-sm">{tr`Para traduzir de ${nameOf(from!)} para ${nameOf(into!)}, é preciso baixar ${mb}, do tradutor do Firefox. É só uma vez: depois funciona sem internet, e o texto não sai do aparelho.`}{!navigator.onLine && ` ${tr`Agora este aparelho está sem internet.`}`}</p>}
+        {step === 'same' && <p className="text-sm">{tr`O trecho parece já estar em ${nameOf(into!)}. Se não está, escolha acima de qual idioma traduzir.`}</p>}
         {WHY[step] && <p className="text-sm">{WHY[step]}</p>}
         {step === 'failed' && <p className="text-sm">{why}</p>}
       </div>
       {step !== 'waiting' && step !== 'bringing' && (
         <div className="flex flex-wrap gap-1.5 shrink-0 [&_.btn]:h-11 [&_.btn]:!text-sm">
-          {step === 'ask' && <button className="btn btn-primary" onClick={() => begin(true)}>Baixar e traduzir</button>}
-          {step === 'done' && <button className="btn" onClick={() => onCopy(said)}>Copiar a tradução</button>}
-          {step === 'failed' && <button className="btn" onClick={() => begin(true)}>Tentar de novo</button>}
+          {step === 'ask' && <button className="btn btn-primary" onClick={() => begin(true)}>{tr`Baixar e traduzir`}</button>}
+          {step === 'done' && <button className="btn" onClick={() => onCopy(said)}>{tr`Copiar a tradução`}</button>}
+          {step === 'failed' && <button className="btn" onClick={() => begin(true)}>{tr`Tentar de novo`}</button>}
           {/* Another translator may do better, or read what this one cannot. The text only leaves here by the user's hand, to the program that they choose in the list of Android. */}
-          {'share' in navigator && <button className="btn" onClick={() => navigator.share({ text: asked.text }).catch(() => {})}>Abrir em outro aplicativo</button>}
+          {'share' in navigator && <button className="btn" onClick={() => navigator.share({ text: asked.text }).catch(() => {})}>{tr`Abrir em outro aplicativo`}</button>}
         </div>
       )}
     </>

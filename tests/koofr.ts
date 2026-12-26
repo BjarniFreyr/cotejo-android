@@ -4,7 +4,7 @@ import type { Request } from '../src/requests';
 import { idOf } from '../src/store';
 import { pack } from './book';
 import { wait } from './browser';
-import { b, press } from './setup';
+import { b, boxed, closeSettings, press } from './setup';
 
 // As the real one answered to `bun run koofr`.
 const [USER, PASSWORD] = ['leitora@exemplo.org', 'senha de aplicação'];
@@ -78,7 +78,9 @@ export async function put(title: string, file: Uint8Array, made: string, package
   files.set('livros.json', new TextEncoder().encode(JSON.stringify(index)));
   return name;
 }
+/** Comes into Koofr, in the settings, which stay open if it is refused. */
 export async function enter(password = PASSWORD) {
+  if (!(await boxed())) await press('Configurações');
   await b.until('the form', () => b.run('!!document.querySelector("[aria-label^=E-mail]")'));
   for (const [label, typed] of [['E-mail do Koofr', USER], ['Senha de aplicativo do Koofr', password]]) {
     await b.run(`(() => { const i = document.querySelector('[aria-label="${label}"]'); i.focus(); i.select(); })()`);
@@ -86,10 +88,11 @@ export async function enter(password = PASSWORD) {
   }
   await press('Entrar no Koofr');
   await still();
+  if (!(await b.run('!!document.querySelector("[aria-label^=E-mail]")'))) await closeSettings();
 }
 /** Until it is neither looking nor downloading. */
 export async function still(ms = 20000) {
   await wait(150);
-  await b.until('Koofr', () => b.run('!document.querySelector("[role=status]") && ![...document.querySelectorAll("button")].some((e) => ["Procurando…", "Entrando…"].includes(e.innerText))'), ms);
+  await b.until('Koofr', () => b.run('!document.querySelector("[role=status]") && !document.querySelector("[data-looking]")'), ms);
   await wait(150);
 }

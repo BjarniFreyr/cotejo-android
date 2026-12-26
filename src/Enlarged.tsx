@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { tr } from './lang';
 import { Picture, fill } from './pictures';
 import { Scroller } from './Scroller';
 
@@ -15,13 +16,13 @@ export function Enlarged({ file, picture, onClose }: { file: Blob; picture: Pict
   const tops = useMemo(() => [Math.max(EDGE, (view.height - height) / 2)], [view.height, height]);
   const change = (to: number) => setZoom(Math.min(4, Math.max(1, to)));
   return (
-    <dialog ref={dialog} aria-label={picture.alt || 'Figura'} onClose={onClose} className="m-0 p-0 w-full h-dvh max-w-none max-h-none bg-page text-white">
+    <dialog ref={dialog} aria-label={picture.alt || tr`Figura`} onClose={onClose} className="m-0 p-0 w-full h-dvh max-w-none max-h-none bg-page text-white">
       <div className="h-full flex flex-col">
         <header className="flex items-center gap-2 p-2 border-b border-line bg-card [&_.btn]:!py-2 [&_.btn]:!px-3 [&_.btn]:!text-sm">
-          <button className="btn" onClick={() => dialog.current!.close()}>Fechar a figura</button>
+          <button className="btn" onClick={() => dialog.current!.close()}>{tr`Fechar a figura`}</button>
           <p className="flex-1 min-w-0 truncate text-sm text-muted">{picture.alt}</p>
-          <button className="btn" aria-label="Diminuir a figura" onClick={() => change(zoom / 1.5)}>−</button>
-          <button className="btn" aria-label="Aumentar a figura" onClick={() => change(zoom * 1.5)}>+</button>
+          <button className="btn" aria-label={tr`Diminuir a figura`} onClick={() => change(zoom / 1.5)}>−</button>
+          <button className="btn" aria-label={tr`Aumentar a figura`} onClick={() => change(zoom * 1.5)}>+</button>
         </header>
         <Scroller view={view} onView={setView} width={width} tops={tops} total={tops[0] + height + EDGE} zoom={zoom} target={null} topOf={() => 0} start={null} onZoom={change}
           onPlace={() => {}} onSheet={() => {}} onTap={() => {}} over={() => null}

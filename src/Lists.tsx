@@ -2,6 +2,7 @@ import { ReactNode, RefObject, useEffect, useMemo, useRef, useState } from 'reac
 import type { Book } from './book';
 import { Code, allCodes, isCode, keyOf, pathOf } from './codes';
 import { Asked } from './Correct';
+import { many, number as n, tr } from './lang';
 import { COLORS } from './marks';
 import { Dot, Path } from './Picker';
 import { Said, doubtful } from './requests';
@@ -55,7 +56,7 @@ export function Field({ name, value, onSay, fresh }: { name: string; value: stri
     <div className="flex gap-2">
       <input ref={input} className="field !text-base h-11 min-w-0" enterKeyHint="search" autoComplete="off" autoCapitalize="none" aria-label={name} placeholder={name} value={typed}
         onChange={(e) => say(e.target.value)} onKeyDown={(e) => { if (e.key !== 'Enter') return; clearTimeout(waiting.current.timer); waiting.current.say(); e.currentTarget.blur(); }} />
-      {typed && <button className="btn !text-sm h-11 !px-4" onClick={() => { say('', 0); input.current!.focus(); }}>Limpar</button>}
+      {typed && <button className="btn !text-sm h-11 !px-4" onClick={() => { say('', 0); input.current!.focus(); }}>{tr`Limpar`}</button>}
     </div>
   );
 }
@@ -64,8 +65,7 @@ export const Chip = ({ on, onClick, children }: { on: boolean; onClick: () => vo
   <button className={`btn !text-sm min-h-10 !px-3 ${on ? '!border-accent !text-white' : ''}`} aria-pressed={on} onClick={onClick}>{children}</button>;
 export const Count = ({ children }: { children: ReactNode }) => <p className="text-xs text-muted my-3" data-count aria-live="polite">{children}</p>;
 const More = ({ shown, total, onMore }: { shown: number; total: number; onMore: (shown: number) => void }) =>
-  shown < total && <button className="btn !text-sm min-h-11 w-full mt-3" onClick={() => onMore(shown + SOME)}>Mostrar mais {Math.min(SOME, total - shown)}</button>;
-const n = (n: number) => n.toLocaleString('pt-BR');
+  shown < total && <button className="btn !text-sm min-h-11 w-full mt-3" onClick={() => onMore(shown + SOME)}>{tr`Mostrar mais ${Math.min(SOME, total - shown)}`}</button>;
 const ROW = 'row block w-full min-h-11 text-left py-2.5 border-b border-line';
 
 // --------------------------------------------------------------------------- the text of the book
@@ -83,14 +83,14 @@ export function Search({ book, finder, kept, current, onGo }: { book: Book; find
     const page = book.contents[hit.page - 1];
     const [before, found, after] = around(page, hit);
     const note = noteAt(page, hit.start);
-    return { hit, before, found, after, label: labelAt(book, hit.page, hit.start) + (note ? ` · nota ${note}` : '') };
+    return { hit, before, found, after, label: labelAt(book, hit.page, hit.start) + (note ? ` · ${tr`nota ${note}`}` : '') };
   }), [hits]);
   return (
-    <section aria-label="Buscar no livro" data-said={said}>
-      <Field name="Buscar no livro" value={said} fresh={kept} onSay={(said) => ask({ said })} />
-      <div className="mt-2"><Chip on={whole} onClick={() => ask({ whole: !whole })}>Só palavras inteiras</Chip></div>
-      {said.trim() && <Count>{said.trim().length < SHORTEST ? 'Escreva pelo menos duas letras.' : !total ? 'Não encontrei no texto do livro.' : total === 1 ? '1 lugar' : `${n(total)} lugares`}</Count>}
-      {!said.trim() && <p className="text-sm text-muted mt-3">Maiúsculas, acentos e hífens não fazem diferença.</p>}
+    <section aria-label={tr`Buscar no livro`} data-said={said}>
+      <Field name={tr`Buscar no livro`} value={said} fresh={kept} onSay={(said) => ask({ said })} />
+      <div className="mt-2"><Chip on={whole} onClick={() => ask({ whole: !whole })}>{tr`Só palavras inteiras`}</Chip></div>
+      {said.trim() && <Count>{said.trim().length < SHORTEST ? tr`Escreva pelo menos duas letras.` : !total ? tr`Não encontrei no texto do livro.` : many(total, tr`lugar`, tr`lugares`)}</Count>}
+      {!said.trim() && <p className="text-sm text-muted mt-3">{tr`Maiúsculas, acentos e hífens não fazem diferença.`}</p>}
       {rows.map(({ hit, before, found, after, label }) => {
         const on = current?.flat().join() === rangeOf(hit).flat().join();
         return (
@@ -108,50 +108,50 @@ export function Search({ book, finder, kept, current, onGo }: { book: Book; find
 // --------------------------------------------------------------------------- the highlights
 
 const SEVERAL = '//'; // in the list to choose from: no code has this key
-const KINDS: Record<string, string> = { underline: 'sublinhado', note: 'nota na página', text: 'texto na página', image: 'imagem', ink: 'desenho' };
+const KINDS: Record<string, string> = { underline: tr`sublinhado`, note: tr`nota na página`, text: tr`texto na página`, image: tr`imagem`, ink: tr`desenho` };
 
 export function MarkList({ book, codes, kept, onChoose, onCode, onCopy }: { book: Book; codes: Code[]; kept: RefObject<Kept>; onChoose: (key: string, page: number, offset: number | null) => void; /** Opens a code, to be changed; undefined when they cannot be. */ onCode?: (key: string) => void; onCopy: (text: string) => void }) {
   const [asked, ask] = useAsked(kept, 'marks');
   const all = useMemo(() => marksOf(book.contents), [book.contents]);
-  const colors = useMemo(() => { const own = new Set(all.map((l) => l.mark.color)); return [...COLORS.filter(([c]) => own.delete(c)), ...[...own].map((c): [string, string] => [c, `cor ${c}`])]; }, [all]);
+  const colors = useMemo(() => { const own = new Set(all.map((l) => l.mark.color)); return [...COLORS.filter(([c]) => own.delete(c)), ...[...own].map((c): [string, string] => [c, tr`cor ${c}`])]; }, [all]);
   const chosen = useMemo(() => codes.filter((c) => asked.codes.includes(c.key)), [codes, asked.codes]);
   const used = useMemo(() => allCodes([...all.flatMap((l) => l.mark.tags.filter(isCode)), ...chosen.map((c) => c.tag)]), [all, chosen]); // also one that came from the tree and nothing here has
   // What nothing has any more is not asked, as the list no longer shows it to be turned off.
   const filter: MarkFilter = { said: asked.said, commented: asked.commented, colors: asked.colors.filter((c) => colors.some(([o]) => o === c)), codes: asked.codes.filter((c) => c === NO_CODE || used.some((t) => keyOf(t) === c)) };
   const found = useMemo(() => filterMarks(all, filter), [all, JSON.stringify(filter)]);
   const [one] = filter.codes.length === 1 ? chosen : [];
-  if (!all.length && !chosen.length) return <p className="text-sm text-muted">Este livro ainda não tem destaques. Segure o dedo sobre uma palavra, ou risque com a caneta, para escolher um trecho.</p>;
+  if (!all.length && !chosen.length) return <p className="text-sm text-muted">{tr`Este livro ainda não tem destaques. Segure o dedo sobre uma palavra, ou risque com a caneta, para escolher um trecho.`}</p>;
   return (
-    <section aria-label="Destaques do livro" data-said={asked.said}>
-      <Field name="Buscar no trecho ou no comentário" value={asked.said} onSay={(said) => ask({ said })} />
+    <section aria-label={tr`Destaques do livro`} data-said={asked.said}>
+      <Field name={tr`Buscar no trecho ou no comentário`} value={asked.said} onSay={(said) => ask({ said })} />
       {colors.length > 1 && (
-        <div className="flex flex-wrap mt-2" role="group" aria-label="Filtrar por cor">
+        <div className="flex flex-wrap mt-2" role="group" aria-label={tr`Filtrar por cor`}>
           {colors.map(([c, name]) => {
             const on = filter.colors.includes(c);
-            return <button key={c} className="w-10 h-10 flex items-center justify-center" aria-label={`Só ${name}`} aria-pressed={on} onClick={() => ask({ colors: on ? filter.colors.filter((o) => o !== c) : [...filter.colors, c] })}><span className={`w-6 h-6 rounded-full ${on ? 'outline-2 outline-offset-2 outline-white' : filter.colors.length ? 'opacity-40' : ''}`} style={{ background: c }} /></button>;
+            return <button key={c} className="w-10 h-10 flex items-center justify-center" aria-label={tr`Só ${name}`} aria-pressed={on} onClick={() => ask({ colors: on ? filter.colors.filter((o) => o !== c) : [...filter.colors, c] })}><span className={`w-6 h-6 rounded-full ${on ? 'outline-2 outline-offset-2 outline-white' : filter.colors.length ? 'opacity-40' : ''}`} style={{ background: c }} /></button>;
           })}
         </div>
       )}
       <div className="flex gap-2 mt-2">
         {used.length > 0 && (
-          <select className="field !text-sm h-10 min-w-0 flex-1" aria-label="Filtrar por código" value={filter.codes.length > 1 ? SEVERAL : filter.codes[0] ?? ''} onChange={(e) => { if (e.target.value !== SEVERAL) ask({ codes: e.target.value ? [e.target.value] : [] }); }}>
-            <option value="">Todos os códigos</option>
-            {filter.codes.length > 1 && <option value={SEVERAL}>{filter.codes.length} códigos escolhidos</option>}
-            <option value={NO_CODE}>Sem código</option>
+          <select className="field !text-sm h-10 min-w-0 flex-1" aria-label={tr`Filtrar por código`} value={filter.codes.length > 1 ? SEVERAL : filter.codes[0] ?? ''} onChange={(e) => { if (e.target.value !== SEVERAL) ask({ codes: e.target.value ? [e.target.value] : [] }); }}>
+            <option value="">{tr`Todos os códigos`}</option>
+            {filter.codes.length > 1 && <option value={SEVERAL}>{tr`${filter.codes.length} códigos escolhidos`}</option>}
+            <option value={NO_CODE}>{tr`Sem código`}</option>
             {used.map((t) => <option key={keyOf(t)} value={keyOf(t)}>{pathOf(t).split('/').join(' › ')}</option>)}
           </select>
         )}
-        <Chip on={filter.commented} onClick={() => ask({ commented: !filter.commented })}>Com comentário</Chip>
+        <Chip on={filter.commented} onClick={() => ask({ commented: !filter.commented })}>{tr`Com comentário`}</Chip>
       </div>
       {filter.codes.length > 1 && (
-        <ul className="flex flex-wrap gap-2 mt-3" aria-label="Com qualquer destes códigos">
+        <ul className="flex flex-wrap gap-2 mt-3" aria-label={tr`Com qualquer destes códigos`}>
           {filter.codes.map((key) => {
             const code = chosen.find((c) => c.key === key);
-            const path = code?.path ?? 'Sem código';
+            const path = code?.path ?? tr`Sem código`;
             return (
               <li key={key} data-picked={key} className="flex items-center max-w-full bg-raised border border-line rounded pl-2.5 text-sm">
                 {code && <Dot color={code.color} />}<span className={`min-w-0 flex ${code ? 'ml-2' : ''}`}><Path path={path} /></span>
-                <button className="w-10 h-10 shrink-0 text-lg text-muted" aria-label={`Tirar ${path.split('/').join(' › ')} da escolha`} onClick={() => ask({ codes: filter.codes.filter((c) => c !== key) })}>×</button>
+                <button className="w-10 h-10 shrink-0 text-lg text-muted" aria-label={tr`Tirar ${path.split('/').join(' › ')} da escolha`} onClick={() => ask({ codes: filter.codes.filter((c) => c !== key) })}>×</button>
               </li>
             );
           })}
@@ -161,21 +161,21 @@ export function MarkList({ book, codes, kept, onChoose, onCode, onCopy }: { book
         <div data-chosen-code className="mt-3 border border-line rounded p-3 space-y-2 text-sm">
           <div className="flex items-center gap-2">
             <Dot color={one.color} /><span className="flex-1 min-w-0 flex"><Path path={one.path} /></span>
-            {onCode && <button className="btn !text-sm min-h-10 !px-3" onClick={() => onCode(one.key)}>Editar o código</button>}
+            {onCode && <button className="btn !text-sm min-h-10 !px-3" onClick={() => onCode(one.key)}>{tr`Editar o código`}</button>}
           </div>
           {one.memo && <p className="text-muted whitespace-pre-line break-words">{one.memo}</p>}
         </div>
       )}
       <div className="flex items-center gap-2 mt-2">
-        <div className="flex-1"><Count>{found.length === all.length ? (all.length === 1 ? '1 destaque' : `${n(all.length)} destaques`) : `${n(found.length)} de ${n(all.length)} destaques`}</Count></div>
-        {found.length > 0 && <button className="btn !text-sm min-h-10 !px-3" aria-label="Copiar estes destaques" onClick={() => onCopy(asText(book, found))}>Copiar</button>}
+        <div className="flex-1"><Count>{found.length === all.length ? many(all.length, tr`destaque`, tr`destaques`) : tr`${n(found.length)} de ${n(all.length)} destaques`}</Count></div>
+        {found.length > 0 && <button className="btn !text-sm min-h-10 !px-3" aria-label={tr`Copiar estes destaques`} onClick={() => onCopy(asText(book, found))}>{tr`Copiar`}</button>}
       </div>
       {found.slice(0, asked.shown).map(({ mark, page, offset }) => {
         const own = [...new Map(mark.tags.filter(isCode).map((t) => [keyOf(t), t])).values()];
         return (
           <button key={mark.key} data-listed={mark.key} className={ROW} onClick={() => onChoose(mark.key, page, offset)}>
             <span className="block border-l-4 pl-3 space-y-1" style={{ borderColor: mark.color }}>
-              <span className="block text-xs text-muted">{[labelAt(book, page, offset ?? 0), KINDS[mark.kind], mark.embedded && 'dentro do PDF'].filter(Boolean).join(' · ')}</span>
+              <span className="block text-xs text-muted">{[labelAt(book, page, offset ?? 0), KINDS[mark.kind], mark.embedded && tr`dentro do PDF`].filter(Boolean).join(' · ')}</span>
               {mark.text && <span className="quote break-words line-clamp-4">{mark.text}</span>}
               {mark.comment.trim() && <span className="text-sm text-muted whitespace-pre-line break-words line-clamp-3">{mark.comment.trim()}</span>}
               {own.length > 0 && (
@@ -197,9 +197,9 @@ export function MarkList({ book, codes, kept, onChoose, onCode, onCopy }: { book
 export function Cited({ c }: { c: Said }) {
   return (
     <span className={c.gone ? 'block line-through opacity-60' : 'block'}>
-      <span className="block text-xs text-muted">{[c.cited_kind !== 'work' && SOURCE_KINDS[c.cited_kind]?.label, pageLabel(c), STANCES[c.stance]?.label, !c.review && c.confidence === 'low' && 'duvidosa', c.gone ? 'não é citação' : c.made ? 'criada aqui' : (c.request || c.resized) && 'conferida aqui'].filter(Boolean).join(' · ')}</span>
-      <span className="block font-medium break-words">{c.cited_author_name || 'Autor não identificado'}</span>
-      <span className="block text-sm text-muted break-words">{c.cited_title || 'Título não identificado'}{c.cited_year ? `, ${c.cited_year}` : ''}</span>
+      <span className="block text-xs text-muted">{[c.cited_kind !== 'work' && SOURCE_KINDS[c.cited_kind]?.label, pageLabel(c), STANCES[c.stance]?.label, !c.review && c.confidence === 'low' && tr`duvidosa`, c.gone ? tr`não é citação` : c.made ? tr`criada aqui` : (c.request || c.resized) && tr`conferida aqui`].filter(Boolean).join(' · ')}</span>
+      <span className="block font-medium break-words">{c.cited_author_name || tr`Autor não identificado`}</span>
+      <span className="block text-sm text-muted break-words">{c.cited_title || tr`Título não identificado`}{c.cited_year ? `, ${c.cited_year}` : ''}</span>
     </span>
   );
 }
@@ -214,32 +214,32 @@ export function CitedList({ here, title, citations, kept, doubts, asked: request
   const all = useMemo(() => inOrder(citations), [citations]);
   const found = useMemo(() => (everywhere ? filterCited(all, { said, state, primary }) : here), [all, here, everywhere, said, state, primary]);
   const counts = useMemo(() => ({ doubtful: all.filter(doubtful).length, here: all.filter(lookedAtHere).length, primary: all.filter(isPrimary).length }), [all]);
-  const check = doubts > 0 && <button className="btn !py-2.5 !text-sm" onClick={onCheck}>{doubts === 1 ? 'Conferir a duvidosa deste livro' : `Conferir as ${doubts} duvidosas deste livro`}</button>;
+  const check = doubts > 0 && <button className="btn !py-2.5 !text-sm" onClick={onCheck}>{doubts === 1 ? tr`Conferir a duvidosa deste livro` : tr`Conferir as ${doubts} duvidosas deste livro`}</button>;
   const sent = (
     <>
-      <Asked count={requests} copy="a cópia de segurança, que se faz na biblioteca," />
-      {lost > 0 && <p className="text-sm text-muted">{lost === 1 ? 'Uma delas é de uma citação que mudou' : `${lost} delas são de citações que mudaram`} no Cotejo. Ele vai perguntar o que fazer.</p>}
+      <Asked count={requests} copy={tr`a cópia de segurança, que se faz na biblioteca,`} />
+      {lost > 0 && <p className="text-sm text-muted">{lost === 1 ? tr`Uma delas é de uma citação que mudou no Cotejo. Ele vai perguntar o que fazer.` : tr`${lost} delas são de citações que mudaram no Cotejo. Ele vai perguntar o que fazer.`}</p>}
     </>
   );
   // One that is on, but has nothing left, stays to be turned off.
-  const states = ([['doubtful', 'Duvidosas'], ['here', 'Conferidas aqui']] as const).filter(([s]) => counts[s] || state === s);
+  const states = ([['doubtful', tr`Duvidosas`], ['here', tr`Conferidas aqui`]] as const).filter(([s]) => counts[s] || state === s);
   return (
-    <section aria-label="Citações" data-said={said}>
-      <div className="flex gap-2 mb-2" role="group" aria-label="Citações de onde">
+    <section aria-label={tr`Citações`} data-said={said}>
+      <div className="flex gap-2 mb-2" role="group" aria-label={tr`Citações de onde`}>
         <Chip on={!everywhere} onClick={() => ask({ everywhere: false })}>{title}</Chip>
-        <Chip on={everywhere} onClick={() => ask({ everywhere: true })}>No livro todo</Chip>
+        <Chip on={everywhere} onClick={() => ask({ everywhere: true })}>{tr`No livro todo`}</Chip>
       </div>
       {everywhere ? (
         <>
-          <Field name="Buscar autor ou título citado" value={said} onSay={(said) => ask({ said })} />
-          <div className="flex flex-wrap gap-2 mt-2" role="group" aria-label="Filtrar as citações">
+          <Field name={tr`Buscar autor ou título citado`} value={said} onSay={(said) => ask({ said })} />
+          <div className="flex flex-wrap gap-2 mt-2" role="group" aria-label={tr`Filtrar as citações`}>
             {states.map(([s, name]) => <Chip key={s} on={state === s} onClick={() => ask({ state: state === s ? '' : s })}>{name} · {n(counts[s])}</Chip>)}
-            {(counts.primary > 0 || primary) && <Chip on={primary} onClick={() => ask({ primary: !primary })}>Fontes primárias · {n(counts.primary)}</Chip>}
+            {(counts.primary > 0 || primary) && <Chip on={primary} onClick={() => ask({ primary: !primary })}>{tr`Fontes primárias`} · {n(counts.primary)}</Chip>}
           </div>
-          <Count>{found.length === all.length ? (all.length === 1 ? '1 citação' : `${n(all.length)} citações`) : `${n(found.length)} de ${n(all.length)} citações`}</Count>
+          <Count>{found.length === all.length ? many(all.length, tr`citação`, tr`citações`) : tr`${n(found.length)} de ${n(all.length)} citações`}</Count>
           <div className="space-y-3">{state === 'doubtful' ? check : state === 'here' && sent}</div>
         </>
-      ) : !here.length && <p className="text-sm text-muted">Nenhuma citação. Toque no número de uma nota ou em um trecho sublinhado. Para criar uma, escolha um trecho.</p>}
+      ) : !here.length && <p className="text-sm text-muted">{tr`Nenhuma citação. Toque no número de uma nota ou em um trecho sublinhado. Para criar uma, escolha um trecho.`}</p>}
       {(everywhere ? found.slice(0, shown) : found).map((c) => <button key={c.id} data-cited={c.id} className={ROW} onClick={() => onChoose(c, everywhere)}><Cited c={c} /></button>)}
       {everywhere ? <More shown={shown} total={found.length} onMore={(shown) => ask({ shown })} /> : <div className="mt-4 space-y-3">{check}{sent}</div>}
     </section>

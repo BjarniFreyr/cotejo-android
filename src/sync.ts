@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import { Codebook, NOTE_TAG, isCode, readNotes } from './codes';
 import { Edit, Move, applied, movedTag, newNote, retagged, revivals, revive, saysTheSame, writeNote } from './edits';
+import { tr } from './lang';
 import { newKey } from './marks';
 import { Annotation, bodyOf, thereOf } from './states';
 import { Account, Shelved, addEdits, allBooks, allChanges, compare, isWaiting, keepCodebook, keepThere, kept, keptCodes, moveIs, refuse, setSetting, setting, settle, trying, updateBook } from './store';
@@ -11,8 +12,8 @@ const BATCH = 50; // the most Zotero takes at a time
 const SOON = 3000;
 const AGAIN = 60000;
 
-/** Nothing can be done now. The message is for the user. */
-class NotNow extends Error {}
+/** Nothing can be done now. The message is for the user. `refused` is that the key is not good for it. */
+class NotNow extends Error { constructor(message: string, readonly refused = false) { super(message); } }
 
 // --------------------------------------------------------------------------- asking
 
@@ -20,7 +21,7 @@ let notBefore = 0; // Zotero asks for a pause when it has too much to do
 
 async function ask(key: string, path: string, { version, body }: { version?: number; body?: unknown } = {}): Promise<Response> {
   const pause = notBefore - Date.now();
-  if (pause > 10000) throw new NotNow('O Zotero pediu para esperar um pouco. Tento de novo sozinho.');
+  if (pause > 10000) throw new NotNow(tr`O Zotero pediu para esperar um pouco. Tento de novo sozinho.`);
   if (pause > 0) await new Promise((r) => setTimeout(r, pause));
   let answer: Response;
   try {
@@ -29,16 +30,16 @@ async function ask(key: string, path: string, { version, body }: { version?: num
       headers: { 'Zotero-API-Version': '3', 'Zotero-API-Key': key, ...(version ? { 'If-Modified-Since-Version': String(version) } : {}), ...(body ? { 'Content-Type': 'application/json' } : {}) },
     });
   } catch {
-    throw new NotNow('Sem internet, ou o Zotero não respondeu. O que você fez espera aqui.');
+    throw new NotNow(tr`Sem internet, ou o Zotero não respondeu. O que você fez espera aqui.`);
   }
   const wait = Number(answer.headers.get('Backoff') ?? answer.headers.get('Retry-After') ?? 0);
   if (wait > 0) notBefore = Date.now() + wait * 1000;
   if (answer.status === 429 || answer.status === 503) {
     if (!wait) notBefore = Date.now() + 30000;
-    throw new NotNow('O Zotero está ocupado. Tento de novo sozinho.');
+    throw new NotNow(tr`O Zotero está ocupado. Tento de novo sozinho.`);
   }
-  if (answer.status === 403) throw new NotNow(body ? 'Esta chave não pode mais gravar no Zotero. Conecte de novo, com uma chave que possa.' : 'O Zotero não aceita mais esta chave. Conecte de novo.');
-  if (!answer.ok && answer.status !== 304 && answer.status !== 404) throw new NotNow(`O Zotero respondeu com um erro (${answer.status}). O que você fez espera aqui.`);
+  if (answer.status === 403) throw new NotNow(body ? tr`Esta chave não pode mais gravar no Zotero. Conecte de novo, com uma chave que possa.` : tr`O Zotero não aceita mais esta chave. Conecte de novo.`, true);
+  if (!answer.ok && answer.status !== 304 && answer.status !== 404) throw new NotNow(tr`O Zotero respondeu com um erro (${answer.status}). O que você fez espera aqui.`);
   return answer;
 }
 
@@ -47,11 +48,11 @@ interface Key { userID: number; username: string; access?: { user?: { library?: 
 /** Finds whose key this is. */
 export async function connect(typed: string): Promise<Account> {
   const key = typed.trim();
-  if (!/^[A-Za-z0-9]{10,}$/.test(key)) throw new Error('Isto não parece uma chave do Zotero: são só letras e números.');
-  const answer = await ask(key, '/keys/current').catch((e) => { throw /chave/.test(e.message) ? new Error('O Zotero não conhece esta chave.') : e; });
-  if (!answer.ok) throw new Error('O Zotero não conhece esta chave.');
+  if (!/^[A-Za-z0-9]{10,}$/.test(key)) throw new Error(tr`Isto não parece uma chave do Zotero: são só letras e números.`);
+  const answer = await ask(key, '/keys/current').catch((e) => { throw e instanceof NotNow && e.refused ? new Error(tr`O Zotero não conhece esta chave.`) : e; });
+  if (!answer.ok) throw new Error(tr`O Zotero não conhece esta chave.`);
   const { userID, username, access } = await answer.json() as Key;
-  if (!access?.user?.library) throw new Error('Esta chave não pode ler a sua biblioteca. Crie outra, com “Allow library access”.');
+  if (!access?.user?.library) throw new Error(tr`Esta chave não pode ler a sua biblioteca. Crie outra, com “Allow library access”.`);
   const account = { key, user: String(userID), name: username, writes: !!access.user.write, sending: false };
   await setSetting('account', account);
   return account;
@@ -85,7 +86,7 @@ async function send(account: Account, book: Shelved): Promise<boolean> {
     if (!waiting.length) return false;
     await trying(waiting);
     const answer = await ask(account.key, `/users/${account.user}/items`, { body: waiting.map((c) => bodyOf(c.key, book.attachment!, c.now, known.get(c.key))) });
-    if (!answer.ok) throw new NotNow(`O Zotero recusou o envio (${answer.status}). O que você fez espera aqui.`);
+    if (!answer.ok) throw new NotNow(tr`O Zotero recusou o envio (${answer.status}). O que você fez espera aqui.`);
     const report = await answer.json() as Report;
     let again = false;
     for (const [n, c] of waiting.entries()) {
@@ -93,7 +94,7 @@ async function send(account: Account, book: Shelved): Promise<boolean> {
       if (report.successful?.[n]) await settle(c, thereOf(book.id, report.successful[n].data));
       else if (report.unchanged?.[n]) await settle(c, { ...known.get(c.key)!, trashed: !c.now, state: c.now ?? known.get(c.key)!.state });
       else if (failed?.code === 412 || failed?.code === 404) again = true;
-      else await refuse(c, String(failed?.message ?? 'O Zotero não disse por quê.').slice(0, 300));
+      else await refuse(c, String(failed?.message ?? tr`O Zotero não disse por quê.`).slice(0, 300));
     }
     tell(book.id);
     if (again) return true;
@@ -142,9 +143,9 @@ async function retag(account: Account, move: Move): Promise<boolean> {
     const bodies = items.found.flatMap(({ data }) => { const tags = retagged(data.tags ?? [], move); return tags ? [{ key: data.key, version: data.version, tags }] : []; });
     for (let k = 0; k < bodies.length; k += BATCH) {
       const answer = await ask(account.key, `/users/${account.user}/items`, { body: bodies.slice(k, k + BATCH) });
-      if (!answer.ok) throw new NotNow(`O Zotero recusou a mudança nos códigos (${answer.status}). Ela espera aqui.`);
+      if (!answer.ok) throw new NotNow(tr`O Zotero recusou a mudança nos códigos (${answer.status}). Ela espera aqui.`);
       for (const failed of Object.values((await answer.json() as Report).failed ?? {})) {
-        if (failed.code !== 412 && failed.code !== 404) throw new NotNow(`O Zotero recusou a mudança nos códigos: ${String(failed.message).slice(0, 300)}`);
+        if (failed.code !== 412 && failed.code !== 404) throw new NotNow(tr`O Zotero recusou a mudança nos códigos: ${String(failed.message).slice(0, 300)}`);
         more = true; // it changed there at this very moment
       }
     }
@@ -158,7 +159,7 @@ async function sendMoves(account: Account) {
     const move = (await keptCodes()).edits.find((e): e is Edit & Move => e.what === 'move' && e.stage !== 'done');
     if (!move) return;
     if (!(await moveIs(move.id, 'started'))) continue; // it was undone meanwhile
-    for (let round = 0; await retag(account, move); round++) if (round === 4) throw new NotNow('Os destaques estão mudando no Zotero neste momento. Tento de novo sozinho.');
+    for (let round = 0; await retag(account, move); round++) if (round === 4) throw new NotNow(tr`Os destaques estão mudando no Zotero neste momento. Tento de novo sozinho.`);
     await moveIs(move.id, 'done');
     say({});
   }
@@ -195,10 +196,10 @@ async function syncCodebook(account: Account, seen: number, again: boolean, send
     if (ready.length && !saysTheSame(note?.data.note ?? '', next)) {
       const body = note ? { key: note.data.key, version: note.data.version } : newNote(newKey());
       const answer = await ask(account.key, `/users/${account.user}/items`, { body: [{ ...body, note: writeNote(next, note?.data.note) }] });
-      if (!answer.ok) throw new NotNow(`O Zotero recusou o catálogo de códigos (${answer.status}). O que você fez espera aqui.`);
+      if (!answer.ok) throw new NotNow(tr`O Zotero recusou o catálogo de códigos (${answer.status}). O que você fez espera aqui.`);
       const failed = (await answer.json() as Report).failed?.[0];
       if (failed?.code === 412 && round < 4) continue; // somebody wrote it meanwhile
-      if (failed) throw new NotNow(`O Zotero recusou o catálogo de códigos: ${String(failed.message).slice(0, 300)}`);
+      if (failed) throw new NotNow(tr`O Zotero recusou o catálogo de códigos: ${String(failed.message).slice(0, 300)}`);
     }
     const now: Codebook = { library, version: tags.version, at: new Date().toISOString(), ...next, hidden, revived: { ...watched, ...revivals(read.meta, next.meta) } };
     await keepCodebook(now, ready.map((e) => e.id));
@@ -243,7 +244,7 @@ export function sync(whole = false): Promise<void> {
       for (const book of books) seen = Math.max(seen, await syncBook(account, book));
       await syncCodebook(account, seen, whole, sends);
     } catch (e) {
-      trouble = e instanceof NotNow ? e.message : `Não consegui sincronizar: ${e instanceof Error ? e.message : e}`;
+      trouble = e instanceof NotNow ? e.message : tr`Não consegui sincronizar: ${e instanceof Error ? e.message : String(e)}`;
       if (!timer) timer = window.setTimeout(sync, AGAIN);
     }
     say({ busy: false, trouble });

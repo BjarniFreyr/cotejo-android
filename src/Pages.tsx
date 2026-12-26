@@ -2,6 +2,7 @@ import { ComponentProps, ReactNode, RefObject, useEffect, useMemo, useRef, useSt
 import type { Book, Page, Touched } from './book';
 import { columnAt } from './column';
 import { Covers } from './Covers';
+import { tr } from './lang';
 import { Line } from './line';
 import { Closer, MARGIN, Scroller, Spot, Tap } from './Scroller';
 import type { Geometry, Gesture } from './Selection';
@@ -120,7 +121,7 @@ function Sheet({ line, after, doc, num, size, content, book, width, top, onScree
   return (
     <div data-page={num} className="sheet absolute shadow-lg" style={{ top, left: `max(8px, calc(50% - ${width / 2}px))`, width, height: size.height * scale }}>
       <div ref={paper} className="drawn w-full h-full" />
-      {failed && <p className="absolute inset-0 p-6">Não consegui desenhar esta página: {failed}</p>}
+      {failed && <p className="absolute inset-0 p-6">{tr`Não consegui desenhar esta página: ${failed}`}</p>}
       {content && <Covers content={content} book={book!} scale={scale} touched={touched} found={found} />}
     </div>
   );

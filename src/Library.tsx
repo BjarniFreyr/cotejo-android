@@ -3,27 +3,26 @@ import { isEpub, openBook } from './book';
 import { completed } from './marks';
 import { useConfirm } from './Confirm';
 import { Connection } from './Connection';
-import { Downloads, Wanted, newer } from './Downloads';
+import { Downloads, Wanted, useKoofr } from './Downloads';
 import { Asked } from './Correct';
-import { Koofr, Waiting, packageOf, sendSoon, there } from './koofr';
+import { Koofr, packageOf, sendSoon, there } from './koofr';
+import { many, mb, tr, trn, when } from './lang';
 import { Field } from './Lists';
 import { MANY, ORDERS, Order, arrange, progressOf, sizeOf } from './shelf';
-import { Zotero } from './Zotero';
+import { Settings } from './Settings';
 import { useSync } from './sync';
-import { forget, taken } from './translator';
+import { Conflicts } from './Zotero';
 import { Shelved, allBooks, allChanges, allRequests, complete, dropFile, fileOf, forgetAnswered, idOf, isStuck, isWaiting, keepFile, kept, local, putBook, removeBook, restore, safetyCopy, setSetting, setting, updateBook } from './store';
 
-const mb = (bytes: number) => (bytes < 2 ** 30 ? `${(bytes / 2 ** 20).toFixed(1).replace('.', ',')} MB` : `${(bytes / 2 ** 30).toFixed(1).replace('.', ',')} GB`);
-const many = (n: number, one: string, more: string) => `${n} ${n === 1 ? one : more}`;
-export const said = (e: unknown) => (e instanceof DOMException && e.name === 'QuotaExceededError' ? 'não há espaço no aparelho' : e instanceof Error ? e.message : String(e));
+export const said = (e: unknown) => (e instanceof DOMException && e.name === 'QuotaExceededError' ? tr`não há espaço no aparelho` : e instanceof Error ? e.message : String(e));
 
 interface Pack { file: File; title: string; authors: string; year: number; pages: number; epub: boolean; pdfSize: number; attachment?: string; made?: string; answered?: string[] }
 
 /** Why a package cannot take the place of the one of a book that is here. */
 const refused = (old: Shelved | undefined, pack: Pack | null) =>
-  !pack || old?.attachment === undefined ? '' : pack.attachment === undefined ? `O pacote de “${pack.title}” é mais antigo que o que já está aqui. Gere-o de novo no computador.`
+  !pack || old?.attachment === undefined ? '' : pack.attachment === undefined ? tr`O pacote de “${pack.title}” é mais antigo que o que já está aqui. Gere-o de novo no computador.`
     // Its highlights went to one library, and would seem to be lost in another.
-    : old.attachment && old.attachment !== pack.attachment ? `“${pack.title}” está ligado a outro ${pack.epub ? 'EPUB' : 'PDF'} do Zotero, talvez de outra biblioteca. Se quiser mesmo trocar, exclua o livro do aparelho antes.` : '';
+    : old.attachment && old.attachment !== pack.attachment ? tr`“${pack.title}” está ligado a outro ${pack.epub ? 'EPUB' : 'PDF'} do Zotero, talvez de outra biblioteca. Se quiser mesmo trocar, exclua o livro do aparelho antes.` : '';
 
 async function packOf(file: File): Promise<Pack> {
   const book = await openBook(file);
@@ -47,7 +46,7 @@ async function add(files: File[], say: (text: string) => void): Promise<string[]
   const packs: Pack[] = [];
   let restored = 0;
   for (const file of files) { // by what is in them, as Android may change the names
-    say(`Lendo “${file.name}”…`);
+    say(tr`Lendo “${file.name}”…`);
     try {
       const start = new Uint8Array(await file.slice(0, 1024).arrayBuffer());
       if (start[0] === 0x1f && start[1] === 0x8b) packs.push(await packOf(file));
@@ -56,10 +55,10 @@ async function add(files: File[], say: (text: string) => void): Promise<string[]
       else if (start[0] === 0x7b) {
         restored += await restore(file);
         sendSoon();
-        problems.push(restored ? `Cópia de segurança: ${many(restored, 'destaque, código ou correção recuperado', 'destaques, códigos e correções recuperados')}.` : 'O que há nesta cópia já estava aqui.');
-      } else problems.push(`“${file.name}” não é um PDF, um EPUB nem um pacote do Cotejo.`);
+        problems.push(restored ? tr`Cópia de segurança: ${many(restored, tr`destaque, código ou correção recuperado`, tr`destaques, códigos e correções recuperados`)}.` : tr`O que há nesta cópia já estava aqui.`);
+      } else problems.push(tr`“${file.name}” não é um PDF, um EPUB nem um pacote do Cotejo.`);
     } catch (e) {
-      problems.push(`Não consegui ler “${file.name}”: ${said(e)}`);
+      problems.push(tr`Não consegui ler “${file.name}”: ${said(e)}`);
     }
   }
   const take = ({ file, epub }: { file: File; epub: boolean }) => {
@@ -75,26 +74,26 @@ async function add(files: File[], say: (text: string) => void): Promise<string[]
       const old = (await allBooks()).find((b) => b.id === id);
       const why = refused(old, pack);
       if (why) { problems.push(why); continue; }
-      if (epub && !pack && !old) { problems.push(`“${title}” é um EPUB, e só abre com o pacote do Cotejo. Escolha os dois juntos.`); continue; }
-      const progress = (part: number) => say(`Guardando “${title}”… ${Math.round(part * 100)}%`);
+      if (epub && !pack && !old) { problems.push(tr`“${title}” é um EPUB, e só abre com o pacote do Cotejo. Escolha os dois juntos.`); continue; }
+      const progress = (part: number) => say(tr`Guardando “${title}”… ${Math.round(part * 100)}%`);
       if (!old) await keepFile(id, epub ? 'epub' : 'pdf', local(pdf), progress);
       if (pack) await keepPack(id, pack);
       await putBook({ ...fresh(id, title, pdf.size), ...old, ...(pack && aboutPack(pack)) });
     } catch (e) {
-      problems.push(`Não consegui guardar “${title}”: ${said(e)}.`);
+      problems.push(tr`Não consegui guardar “${title}”: ${said(e)}.`);
     }
   }
   for (const pack of packs) {
     const book = (await allBooks()).find((b) => b.pdfSize === pack.pdfSize);
-    if (!book) { problems.push(`Falta o ${pack.epub ? 'EPUB' : 'PDF'} de “${pack.title}”. Escolha o ${pack.epub ? 'EPUB' : 'PDF'} e o pacote juntos.`); continue; }
+    if (!book) { problems.push(pack.epub ? tr`Falta o EPUB de “${pack.title}”. Escolha o EPUB e o pacote juntos.` : tr`Falta o PDF de “${pack.title}”. Escolha o PDF e o pacote juntos.`); continue; }
     const why = refused(book, pack);
     if (why) { problems.push(why); continue; }
     try {
       await keepPack(book.id, pack);
       await updateBook(book.id, aboutPack(pack));
-      problems.push(`Pacote de “${pack.title}” atualizado.`);
+      problems.push(tr`Pacote de “${pack.title}” atualizado.`);
     } catch (e) {
-      problems.push(`Não consegui guardar o pacote de “${pack.title}”: ${said(e)}.`);
+      problems.push(tr`Não consegui guardar o pacote de “${pack.title}”: ${said(e)}.`);
     }
   }
   return problems;
@@ -106,20 +105,20 @@ async function download(from: Koofr, wanted: Wanted[], say: (text: string) => vo
   const awake = await navigator.wakeLock?.request('screen').catch(() => null); // Android stops what is being downloaded when the screen goes off
   for (const w of wanted) {
     try {
-      say(`Baixando “${w.title}”…`);
+      say(tr`Baixando “${w.title}”…`);
       const pack = await packOf(await packageOf(from, w));
       const old = (await allBooks()).find((b) => b.id === w.id);
       const why = refused(old, pack);
       if (why) { problems.push(why); continue; }
       const kind = pack.epub ? 'epub' : 'pdf';
       if (!old) {
-        await keepFile(w.id, kind, there(from, w.pdf), (part) => say(`Baixando “${w.title}”… ${Math.round(part * 100)}%`));
-        if (await idOf(await fileOf(w.id, kind)) !== w.id) throw new Error(`o ${pack.epub ? 'EPUB' : 'PDF'} não chegou como saiu do computador. Tente de novo.`);
+        await keepFile(w.id, kind, there(from, w.pdf), (part) => say(tr`Baixando “${w.title}”… ${Math.round(part * 100)}%`));
+        if (await idOf(await fileOf(w.id, kind)) !== w.id) throw new Error(tr`o ${pack.epub ? 'EPUB' : 'PDF'} não chegou como saiu do computador. Tente de novo.`);
       }
       await keepPack(w.id, pack);
       await putBook({ ...fresh(w.id, pack.title, w.pdf.size), ...(await allBooks()).find((b) => b.id === w.id), ...aboutPack(pack) });
     } catch (e) {
-      problems.push(`Não consegui baixar “${w.title}”: ${said(e)}`);
+      problems.push(tr`Não consegui baixar “${w.title}”: ${said(e)}`);
       if (!(await allBooks()).some((b) => b.id === w.id)) for (const kind of ['pdf', 'epub', 'stacks'] as const) await dropFile(w.id, kind); // nothing is left of half a book
     }
   }
@@ -139,10 +138,10 @@ interface Pending {
   asked: number;
 }
 const NOTHING: Pending = { made: 0, waiting: 0, stuck: 0, asked: 0 };
-interface Shelf { books: Shelved[]; pending: Map<string, Pending>; /** The corrections of all the books, also of those that left. */ asked: number; order: Order; copied: string; since: number; total: number; used: number; free: number; safe: boolean; /** What the languages to translate take. */ languages: number }
+interface Shelf { books: Shelved[]; pending: Map<string, Pending>; /** The corrections of all the books, also of those that left. */ asked: number; order: Order; copied: string; since: number; total: number; used: number; free: number; safe: boolean }
 
 async function look(): Promise<Shelf> {
-  const [books, changes, requests, account, order, copied, edits = [], { usage = 0, quota = 0 }, safe, languages] = await Promise.all([allBooks(), allChanges(), allRequests(), setting('account'), setting('order'), setting('copied'), setting('edits'), navigator.storage.estimate(), navigator.storage.persisted(), taken().catch(() => 0)]);
+  const [books, changes, requests, account, order, copied, edits = [], { usage = 0, quota = 0 }, safe] = await Promise.all([allBooks(), allChanges(), allRequests(), setting('account'), setting('order'), setting('copied'), setting('edits'), navigator.storage.estimate(), navigator.storage.persisted()]);
   const pending = new Map(books.map((b) => [b.id, { ...NOTHING }]));
   const goes = new Set(books.filter((b) => b.attachment && account?.writes).map((b) => b.id));
   for (const c of changes) {
@@ -155,7 +154,7 @@ async function look(): Promise<Shelf> {
   const open = requests.filter((r) => !r.withdrawn);
   for (const r of open) { const of = pending.get(r.book); if (of) of.asked++; }
   const done = [...changes, ...requests, ...edits.map((e) => ({ at: new Date(e.at).toISOString() }))];
-  return { books, pending, asked: open.length, order: order ?? 'opened', copied: copied ?? '', since: done.filter((c) => c.at > (copied ?? '')).length, total: done.length, used: usage, free: quota - usage, safe, languages };
+  return { books, pending, asked: open.length, order: order ?? 'opened', copied: copied ?? '', since: done.filter((c) => c.at > (copied ?? '')).length, total: done.length, used: usage, free: quota - usage, safe };
 }
 
 /** Something of a book that waits. The sign says which way it goes. */
@@ -171,24 +170,31 @@ function Card({ book: b, pending: { made, waiting, stuck, asked }, news, busy, o
         <span className="block font-medium break-words">{b.title}</span>
         {(b.authors || b.year > 0) && <span className="block text-sm text-muted break-words">{[b.authors, b.year > 0 && b.year].filter(Boolean).join(', ')}</span>}
         <span className="block text-sm text-muted mt-1"><span className="tag mr-2">{b.epub ? 'EPUB' : 'PDF'}</span>{[
-          b.place ? `${b.epub ? 'Parte' : 'Página'} ${b.place.page + 1}${b.pages ? ` de ${b.pages}` : ''}` : 'Ainda não aberto', percent !== null && `${percent}%`, mb(sizeOf(b)), !b.packSize && 'sem o pacote',
+          !b.place ? tr`Ainda não aberto` : [b.epub ? tr`Parte ${b.place.page + 1}` : tr`Página ${b.place.page + 1}`, b.pages > 0 && tr`de ${b.pages}`].filter(Boolean).join(' '), percent !== null && `${percent}%`, mb(sizeOf(b)), !b.packSize && tr`sem o pacote`,
           // Where they go to Zotero, those that did not go are said below.
-          made > 0 && !waiting && !stuck && many(made, 'destaque feito aqui', 'destaques feitos aqui'),
+          made > 0 && !waiting && !stuck && many(made, tr`destaque feito aqui`, tr`destaques feitos aqui`),
         ].filter(Boolean).join(' · ')}</span>
         {(waiting > 0 || stuck > 0 || asked > 0 || news) && (
           <span className="flex flex-wrap gap-1.5 mt-2">
-            {stuck > 0 && <Badge name="stuck" sign="!" urgent>{many(stuck, 'conflito', 'conflitos')} com o Zotero</Badge>}
-            {waiting > 0 && <Badge name="waiting" sign="↑">{many(waiting, 'mudança', 'mudanças')} a enviar ao Zotero</Badge>}
-            {asked > 0 && <Badge name="asked" sign="↑">{many(asked, 'correção', 'correções')} para o Cotejo</Badge>}
-            {news && <Badge name="news" sign="↓">{b.packSize ? 'Pacote mais novo no Koofr' : 'Pacote no Koofr'}</Badge>}
+            {stuck > 0 && <Badge name="stuck" sign="!" urgent>{many(stuck, tr`conflito com o Zotero`, tr`conflitos com o Zotero`)}</Badge>}
+            {waiting > 0 && <Badge name="waiting" sign="↑">{many(waiting, tr`mudança a enviar ao Zotero`, tr`mudanças a enviar ao Zotero`)}</Badge>}
+            {asked > 0 && <Badge name="asked" sign="↑">{many(asked, tr`correção para o Cotejo`, tr`correções para o Cotejo`)}</Badge>}
+            {news && <Badge name="news" sign="↓">{b.packSize ? tr`Pacote mais novo no Koofr` : tr`Pacote no Koofr`}</Badge>}
           </span>
         )}
         {percent !== null && <span className="block h-1 mt-2.5 rounded-full bg-line overflow-hidden" data-read={percent}><span className="block h-full rounded-full bg-accent/70" style={{ width: `${percent}%` }} /></span>}
       </button>
-      <button className="btn btn-danger min-h-11" aria-label={`Excluir ${b.title}`} disabled={busy} onClick={onRemove}>Excluir</button>
+      <button className="btn btn-danger min-h-11" aria-label={tr`Excluir ${b.title}`} disabled={busy} onClick={onRemove}>{tr`Excluir`}</button>
     </li>
   );
 }
+
+const Gear = () => (
+  <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <circle cx="12" cy="12" r="3" />
+    <path d="M12.2 2h-.4a2 2 0 0 0-2 2v.2a2 2 0 0 1-1 1.7l-.4.3a2 2 0 0 1-2 0l-.2-.1a2 2 0 0 0-2.7.7l-.2.4a2 2 0 0 0 .7 2.7l.2.1a2 2 0 0 1 1 1.7v.5a2 2 0 0 1-1 1.8l-.2.1a2 2 0 0 0-.7 2.7l.2.4a2 2 0 0 0 2.7.7l.2-.1a2 2 0 0 1 2 0l.4.3a2 2 0 0 1 1 1.7v.2a2 2 0 0 0 2 2h.4a2 2 0 0 0 2-2v-.2a2 2 0 0 1 1-1.7l.4-.3a2 2 0 0 1 2 0l.2.1a2 2 0 0 0 2.7-.7l.2-.4a2 2 0 0 0-.7-2.7l-.2-.1a2 2 0 0 1-1-1.8v-.5a2 2 0 0 1 1-1.7l.2-.1a2 2 0 0 0 .7-2.7l-.2-.4a2 2 0 0 0-2.7-.7l-.2.1a2 2 0 0 1-2 0l-.4-.3a2 2 0 0 1-1-1.7V4a2 2 0 0 0-2-2z" />
+  </svg>
+);
 
 /** Chrome offers to install by an event, which has no type yet. */
 type Offer = Event & { prompt: () => Promise<unknown> };
@@ -198,13 +204,13 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
   const [busy, setBusy] = useState('');
   const [said_, setSaid] = useState<string[]>(problem ? [problem] : []);
   const [offer, setOffer] = useState<Offer | null>(null);
-  /** What is in Koofr, once it was asked. */
-  const [inKoofr, setInKoofr] = useState<Waiting[] | null>(null);
+  const [settings, setSettings] = useState(false);
+  const koofr = useKoofr(shelf?.books);
   /** What is searched. The turn empties the field. */
   const [asked, setAsked] = useState({ said: '', turn: 0 });
   const [box, confirm] = useConfirm();
-  const refresh = () => look().then(setShelf, (e) => setSaid([`Não consegui abrir a biblioteca: ${said(e)}. Abra o leitor pelo endereço dele, no Chrome.`]));
-  const { turn } = useSync();
+  const refresh = () => look().then(setShelf, (e) => setSaid([tr`Não consegui abrir a biblioteca: ${said(e)}. Abra o leitor pelo endereço dele, no Chrome.`]));
+  const { turn, trouble } = useSync();
   useEffect(() => { refresh(); }, [turn]);
   useEffect(() => {
     const offered = (e: Event) => { e.preventDefault(); setOffer(e as Offer); };
@@ -223,30 +229,27 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
   };
   /** All the books are shown again, or those that come could be hidden by a search. */
   const showAll = () => setAsked(({ turn }) => ({ said: '', turn: turn + 1 }));
-  const choose = (files: File[]) => files.length > 0 && run('Lendo…', async () => {
+  const choose = (files: File[]) => files.length > 0 && run(tr`Lendo…`, async () => {
     showAll();
     await navigator.storage.persist(); // or the browser may throw the books away when the tablet is full
     return add(files, setBusy);
   });
   const remove = async (b: Shelved, { made, waiting, stuck }: Pending) => {
     const unsent = waiting + stuck;
-    const kept = unsent ? `${many(unsent, 'mudança ainda não foi para o Zotero. Ela continua guardada, mas só vai', 'mudanças ainda não foram para o Zotero. Elas continuam guardadas, mas só vão')} se você adicionar o livro de novo.`
-      : made ? `${many(made, 'destaque feito aqui continua guardado, e volta', 'destaques feitos aqui continuam guardados, e voltam')} se você adicionar o livro de novo.` : '';
-    if (await confirm({ title: `Excluir “${b.title}” do aparelho?`, said: [`Isto libera ${mb(sizeOf(b))}. No Zotero e no Cotejo, nada muda.`, ...(kept ? [kept] : [])], yes: 'Excluir do aparelho', danger: true })) run('Excluindo…', async () => { await removeBook(b.id); return []; });
+    const kept = unsent ? many(unsent, tr`mudança ainda não foi para o Zotero. Ela continua guardada, mas só vai se você adicionar o livro de novo.`, tr`mudanças ainda não foram para o Zotero. Elas continuam guardadas, mas só vão se você adicionar o livro de novo.`)
+      : made ? many(made, tr`destaque feito aqui continua guardado, e volta se você adicionar o livro de novo.`, tr`destaques feitos aqui continuam guardados, e voltam se você adicionar o livro de novo.`) : '';
+    if (await confirm({ title: tr`Excluir “${b.title}” do aparelho?`, said: [tr`Isto libera ${mb(sizeOf(b))}. No Zotero e no Cotejo, nada muda.`, ...(kept ? [kept] : [])], yes: tr`Excluir do aparelho`, danger: true })) run(tr`Excluindo…`, async () => { await removeBook(b.id); return []; });
   };
-  const forgetLanguages = async () => {
-    if (await confirm({ title: 'Apagar os idiomas baixados?', said: [`Isto libera ${mb(shelf!.languages)}. Para traduzir de novo, será preciso baixá-los outra vez.`], yes: 'Apagar os idiomas', danger: true })) run('Apagando…', async () => { await forget(); return []; });
-  };
-  const copy = () => run('Preparando a cópia…', async () => {
+  const copy = () => run(tr`Preparando a cópia…`, async () => {
     const file = await safetyCopy();
     const url = URL.createObjectURL(file);
     Object.assign(document.createElement('a'), { href: url, download: file.name }).click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     await setSetting('copied', new Date().toISOString());
-    return [`A cópia foi para os downloads do aparelho: ${file.name}`];
+    return [tr`A cópia foi para os downloads do aparelho: ${file.name}`];
   });
 
-  const news = useMemo(() => new Set(newer(inKoofr ?? [], shelf?.books ?? []).filter((w) => !w.whole).map((w) => w.id)), [inKoofr, shelf]);
+  const news = useMemo(() => new Set(koofr.found.filter((w) => !w.whole).map((w) => w.id)), [koofr.found]);
   const crowded = !!shelf && shelf.books.length >= MANY;
   const shown = useMemo(() => (shelf ? arrange(shelf.books, crowded ? asked.said : '', crowded ? shelf.order : 'opened') : []), [shelf, asked.said]);
   const sort = (order: Order) => { setShelf({ ...shelf!, order }); setSetting('order', order).catch(() => {}); };
@@ -254,47 +257,54 @@ export function Library({ problem, update, onOpen }: { problem: string; update: 
   return (
     <main className="min-h-dvh p-4 max-w-3xl mx-auto space-y-4 text-base [&_.btn]:!text-sm [&_.btn]:!px-4 [&_.btn]:!py-2.5">
       <header className="flex flex-wrap items-center gap-2">
-        <h1 className="title !text-xl">Biblioteca</h1>
+        <h1 className="title !text-xl">{tr`Biblioteca`}</h1>
         <span className="flex-1 min-w-32 pl-2"><Connection /></span>
-        {offer && <button className="btn" onClick={() => { offer.prompt(); setOffer(null); }}>Instalar no aparelho</button>}
-        <label className={`btn btn-primary cursor-pointer ${busy ? 'opacity-50 pointer-events-none' : ''}`}>Adicionar livros
+        {offer && <button className="btn" onClick={() => { offer.prompt(); setOffer(null); }}>{tr`Instalar no aparelho`}</button>}
+        <button className="btn" aria-label={tr`Configurações`} title={tr`Configurações`} aria-haspopup="dialog" onClick={() => setSettings(true)}><Gear /></button>
+        <label className={`btn btn-primary cursor-pointer ${busy ? 'opacity-50 pointer-events-none' : ''}`}>{tr`Adicionar livros`}
           <input type="file" multiple className="sr-only" disabled={!!busy} onChange={(e) => { choose([...e.target.files!]); e.target.value = ''; }} />
         </label>
       </header>
-      {update && <p className="card p-3 flex items-center gap-3 text-sm"><span className="flex-1">Há uma versão nova do leitor. Seus livros e destaques ficam como estão.</span><button className="btn" disabled={!!busy} onClick={update}>Atualizar</button></p>}
-      {busy && <p className="card p-3 text-sm" role="status">{busy} Não feche o leitor.</p>}
+      {update && <p className="card p-3 flex items-center gap-3 text-sm"><span className="flex-1">{tr`Há uma versão nova do leitor. Seus livros e destaques ficam como estão.`}</span><button className="btn" disabled={!!busy} onClick={update}>{tr`Atualizar`}</button></p>}
+      {busy && <p className="card p-3 text-sm" role="status">{busy} {tr`Não feche o leitor.`}</p>}
       {said_.map((s, i) => <p key={i} className="card p-3 text-sm break-words" role="alert">{s}</p>)}
-      {shelf && !shelf.books.length && !busy && <p className="text-muted">Escolha o PDF ou EPUB e o pacote <b>.stacks</b> de cada livro; pode ser vários de uma vez. Eles são copiados para o leitor, e não saem do aparelho. Sem o pacote, um PDF abre sem as citações, e não há como destacar.</p>}
-      {crowded && (
-        <div className="flex flex-wrap gap-2" role="search" data-said={asked.said}>
-          <div className="flex-1 min-w-60"><Field key={asked.turn} name="Buscar por título ou autor" value={asked.said} onSay={(said) => setAsked((a) => ({ ...a, said }))} /></div>
-          <select className="field !text-sm !w-auto h-11" aria-label="Ordem dos livros" value={shelf.order} onChange={(e) => sort(e.target.value as Order)}>{ORDERS.map(([o, name]) => <option key={o} value={o}>{name}</option>)}</select>
+      {shelf && !shelf.books.length && !busy && (
+        <div className="text-muted space-y-3">
+          <p>{trn`Escolha o PDF ou EPUB e o pacote ${<b>.stacks</b>} de cada livro; pode ser vários de uma vez. Eles são copiados para o leitor, e não saem do aparelho. Sem o pacote, um PDF abre sem as citações, e não há como destacar.`}</p>
+          {koofr.who === null && <p>{tr`Para baixar sem cabo os livros que o computador enviou, conecte o Koofr nas configurações.`} <button className="btn ml-1" onClick={() => setSettings(true)}>{tr`Abrir as configurações`}</button></p>}
         </div>
       )}
-      {crowded && !shown.length && <p className="text-muted" aria-live="polite">Nenhum livro com “{asked.said.trim()}” no título ou no autor.</p>}
+      {trouble && koofr.online && <p className="error !my-0" role="alert">{trouble}</p>}
+      <Conflicts />
+      {crowded && (
+        <div className="flex flex-wrap gap-2" role="search" data-said={asked.said}>
+          <div className="flex-1 min-w-60"><Field key={asked.turn} name={tr`Buscar por título ou autor`} value={asked.said} onSay={(said) => setAsked((a) => ({ ...a, said }))} /></div>
+          <select className="field !text-sm !w-auto h-11" aria-label={tr`Ordem dos livros`} value={shelf.order} onChange={(e) => sort(e.target.value as Order)}>{ORDERS.map(([o, name]) => <option key={o} value={o}>{name}</option>)}</select>
+        </div>
+      )}
+      {crowded && !shown.length && <p className="text-muted" aria-live="polite">{tr`Nenhum livro com “${asked.said.trim()}” no título ou no autor.`}</p>}
       <ul className="space-y-2">
         {shown.map((b) => { const pending = shelf!.pending.get(b.id)!; return <Card key={b.id} book={b} pending={pending} news={news.has(b.id)} busy={!!busy} onOpen={() => onOpen(b)} onRemove={() => remove(b, pending)} />; })}
       </ul>
-      {shelf && <Downloads books={shelf.books} there={inKoofr} onThere={setInKoofr} busy={!!busy} mb={mb} onDownload={(from, wanted) => run('Baixando…', async () => { showAll(); await navigator.storage.persist(); return download(from, wanted, setBusy); })} />}
-      {shelf && shelf.asked > 0 && <section className="card p-3" aria-label="Correções"><Asked count={shelf.asked} copy="a cópia de segurança, abaixo," /></section>}
-      {shelf && shelf.books.length > 0 && <div className="card p-3"><Zotero /></div>}
+      {shelf && <Downloads koofr={koofr} busy={!!busy} onDownload={(from, wanted) => run(tr`Baixando…`, async () => { showAll(); await navigator.storage.persist(); return download(from, wanted, setBusy); })} />}
+      {shelf && shelf.asked > 0 && <section className="card p-3" aria-label={tr`Correções`}><Asked count={shelf.asked} copy={tr`a cópia de segurança, abaixo,`} /></section>}
       {shelf && shelf.total > 0 && (
         <section className="card p-3 flex flex-wrap items-center gap-3 text-sm">
           <p className="flex-1 min-w-60">
-            <b>Cópia de segurança dos destaques, dos códigos e das correções.</b> O que ainda não foi para o Zotero ou para o Cotejo só existe neste aparelho. {shelf.copied ? `Última cópia em ${new Date(shelf.copied).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' })}; ${shelf.since ? `${many(shelf.since, 'mudança', 'mudanças')} desde então` : 'nada mudou desde então'}.` : 'Você ainda não fez nenhuma.'}
-            <span className="block text-muted">Para recuperar, adicione o arquivo da cópia como se fosse um livro.</span>
+            <b>{tr`Cópia de segurança dos destaques, dos códigos e das correções.`}</b> {tr`O que ainda não foi para o Zotero ou para o Cotejo só existe neste aparelho.`} {shelf.copied ? tr`Última cópia em ${when(shelf.copied)}; ${shelf.since ? many(shelf.since, tr`mudança desde então`, tr`mudanças desde então`) : tr`nada mudou desde então`}.` : tr`Você ainda não fez nenhuma.`}
+            <span className="block text-muted">{tr`Para recuperar, adicione o arquivo da cópia como se fosse um livro.`}</span>
           </p>
-          <button className="btn" disabled={!!busy} onClick={copy}>Fazer uma cópia</button>
+          <button className="btn" disabled={!!busy} onClick={copy}>{tr`Fazer uma cópia`}</button>
         </section>
       )}
       {shelf && (
         <footer className="text-xs text-muted space-y-1">
-          <p>{mb(shelf.used)} usados; {mb(shelf.free)} disponíveis para o leitor.</p>
-          {shelf.languages > 0 && <p className="flex flex-wrap items-center gap-2">Os idiomas para traduzir ocupam {mb(shelf.languages)}. <button className="btn" disabled={!!busy} onClick={forgetLanguages}>Apagar os idiomas</button></p>}
-          {shelf.books.length > 0 && !shelf.safe && <p>O Android pode apagar os livros e os destaques se faltar espaço. Instale o leitor no aparelho para que isso não aconteça.</p>}
-          <p>{navigator.serviceWorker?.controller ? 'Pronto para abrir sem internet' : 'Ainda não abre sem internet: espere um pouco, com internet'} · versão {document.documentElement.dataset.version}</p>
+          <p>{tr`${mb(shelf.used)} usados; ${mb(shelf.free)} disponíveis para o leitor.`}</p>
+          {shelf.books.length > 0 && !shelf.safe && <p>{tr`O Android pode apagar os livros e os destaques se faltar espaço. Instale o leitor no aparelho para que isso não aconteça.`}</p>}
+          <p>{navigator.serviceWorker?.controller ? tr`Pronto para abrir sem internet` : tr`Ainda não abre sem internet: espere um pouco, com internet`} · {tr`versão ${document.documentElement.dataset.version}`}</p>
         </footer>
       )}
+      {settings && <Settings koofr={koofr} busy={!!busy} onChanged={refresh} onClose={() => setSettings(false)} />}
       {box}
     </main>
   );

@@ -55,8 +55,22 @@ export async function agree(yes = true) {
     return { said: e.closest('dialog').innerText, x: r.x + r.width / 2, y: r.y + r.height / 2 };
   })()`));
   await b.tap({ x, y });
-  await b.until('the question to go', () => b.run('!document.querySelector("dialog")'));
+  await b.until('the question to go', () => b.run('!document.querySelector("dialog [data-yes]")'));
   return said;
+}
+/** Does something in the settings, which are opened in the library and closed after it. In a book, or with them open, it is only done. */
+export async function inSettings<T>(what: () => Promise<T>) {
+  const open = () => b.run<boolean>(`!!document.querySelector('dialog[aria-label="Configurações"]')`);
+  if (await open() || !(await b.run('!!document.querySelector("input[type=file]")'))) return what();
+  await press('Configurações');
+  await b.until('the settings', open);
+  const got = await what();
+  await closeSettings();
+  return got;
+}
+export async function closeSettings() {
+  await press('Fechar');
+  await b.until('the settings to close', () => b.run('!document.querySelector("dialog")'));
 }
 export const css = (selector: string, name: string) => b.run<string>(`getComputedStyle(document.querySelector(${JSON.stringify(selector)})).${name}`);
 export const header = () => b.run<boolean>('!!document.querySelector("header")');

@@ -1,12 +1,13 @@
 // What was done to the codes themselves, and not to a highlight: new ones, their colours and memos, other names, joining two, deleting. The rules are
 // those of `Book`, in `codebook.py` of Cotejo, and of `qda-codes.js`, of the plugin. No page, database or network.
 import { Code, Codebook, Meta, NOTE_TAG, PREFIX, above, allCodes, clean, headOf, isCode, keyOf, nameOf, pathOf, sectionOf, prefixesOf, metaOf, tagFor, tooLong } from './codes';
+import { tr } from './lang';
 import type { Change, Saved } from './states';
 
 /** The colours of the plugin, and what each is called, here and in the note. */
 export const CODE_COLORS: [color: string, name: string, inNote: string][] = [
-  ['#e5484d', 'vermelho', 'Red'], ['#f76b15', 'laranja', 'Orange'], ['#e8a317', 'âmbar', 'Amber'], ['#30a46c', 'verde', 'Green'], ['#12a594', 'turquesa', 'Teal'], ['#3b82f6', 'azul', 'Blue'],
-  ['#6366f1', 'índigo', 'Indigo'], ['#a855f7', 'roxo', 'Purple'], ['#ec4899', 'rosa', 'Pink'], ['#64748b', 'cinza', 'Slate'], ['#9a6b4b', 'marrom', 'Brown'],
+  ['#e5484d', tr`vermelho`, 'Red'], ['#f76b15', tr`laranja`, 'Orange'], ['#e8a317', tr`âmbar`, 'Amber'], ['#30a46c', tr`verde`, 'Green'], ['#12a594', tr`turquesa`, 'Teal'], ['#3b82f6', tr`azul`, 'Blue'],
+  ['#6366f1', tr`índigo`, 'Indigo'], ['#a855f7', tr`roxo`, 'Purple'], ['#ec4899', tr`rosa`, 'Pink'], ['#64748b', tr`cinza`, 'Slate'], ['#9a6b4b', tr`marrom`, 'Brown'],
 ];
 const MEMO_SEPARATOR = '\n\n---\n\n';
 
@@ -139,18 +140,18 @@ export function applied<B extends Known>(book: B, edits: Edit[]): B {
 export function moveTo(codes: Code[], from: string, name: string): { move: Move; joins: boolean } | null {
   const path = clean(name);
   const own = codes.find((c) => c.key === from)!;
-  if (!path) throw new Error('Escreva o nome do código.');
+  if (!path) throw new Error(tr`Escreva o nome do código.`);
   if (path === own.path) return null;
-  if (path.toLowerCase() !== from && isUnder(path.toLowerCase(), from)) throw new Error('Um código não pode ficar dentro dele mesmo.');
+  if (path.toLowerCase() !== from && isUnder(path.toLowerCase(), from)) throw new Error(tr`Um código não pode ficar dentro dele mesmo.`);
   const others = codes.filter((c) => !isUnder(c.key, from)).map((c) => c.tag);
   const spelled = tagFor(path, others);
-  if (!spelled) throw new Error('Este nome é longo demais.');
+  if (!spelled) throw new Error(tr`Este nome é longo demais.`);
   const move: Move = { what: 'move', from, to: pathOf(spelled), head: headOf(codes.map((c) => c.tag)) };
   for (const c of codes) {
     const now = movedTag(c.tag, move)!;
-    if (now !== c.tag && tooLong(now)) throw new Error(`Com este nome, o de “${nameOf(c.path)}” ficaria longo demais.`);
+    if (now !== c.tag && tooLong(now)) throw new Error(tr`Com este nome, o de “${nameOf(c.path)}” ficaria longo demais.`);
     // Each move is done again until Zotero has all of it, so doing it twice has to be as doing it once.
-    if (movedTag(now, move) !== now) throw new Error(`“${c.path.split('/').join(' › ')}” ficaria com o nome que este tem agora. Mude o nome dele primeiro.`);
+    if (movedTag(now, move) !== now) throw new Error(tr`“${c.path.split('/').join(' › ')}” ficaria com o nome que este tem agora. Mude o nome dele primeiro.`);
   }
   return { move, joins: keyOf(spelled) !== from && others.some((t) => keyOf(t) === keyOf(spelled)) };
 }
