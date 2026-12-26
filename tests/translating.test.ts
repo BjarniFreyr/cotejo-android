@@ -78,13 +78,13 @@ test('the languages can be chosen, and the one to translate into is remembered',
 test('in an EPUB too', async () => {
   await begin();
   await read();
-  await pull(1, 'trabalho a bordo', 'e cita');
+  await pull(1, 'ensaio sem ponto', 'e cita');
   await press('Traduzir');
   await wait(300);
   await pick('Traduzir de', 'fr');
   await step('ask');
   await press('Baixar e traduzir');
-  await says('[fren+enpt] TRABALHO A BORDO E CITA');
+  await says('[fren+enpt] ENSAIO SEM PONTO E CITA');
   fine();
 });
 

@@ -22,10 +22,10 @@ def png(width: int, height: int) -> bytes:
 JPEG = b"\xff\xd8\xff\xe0\x00\x10JFIF" + bytes(11) + b"\xff\xc2\x00\x11\x08" + struct.pack(">HH", 90, 640) + bytes(20)
 SVG = b'<?xml version="1.0"?><svg xmlns="x" width="100%" viewBox="0 0 320.4 200"><path/></svg>'
 BODY = """<p><img src="i/capa.png" alt="Capa"/></p><p>Primeiro parágrafo.</p>
-<div><img src="i/mapa%20do%20cais.jpg" width="320"/></div><p>Um sinal <img src="i/sinal.png"/> na linha, e fim.</p>
+<div><img src="i/mapa%20do%20arco.jpg" width="320"/></div><p>Um sinal <img src="i/sinal.png"/> na linha, e fim.</p>
 <p>Uma grande <img src="i/capa.png"/> no meio.</p><p><img src="i/letra.png" alt="image"/>ra uma vez.</p>
 <p><img src="i/nada.png"/><img src="i/ponto.png"/><img src="i/texto.png"/></p><svg><image xlink:href="i/desenho.svg"/></svg>"""
-IMAGES = {"capa.png": png(300, 400), "mapa do cais.jpg": JPEG, "sinal.png": png(30, 20), "letra.png": png(40, 40), "ponto.png": png(1, 1), "texto.png": b"not a picture", "desenho.svg": SVG}
+IMAGES = {"capa.png": png(300, 400), "mapa do arco.jpg": JPEG, "sinal.png": png(30, 20), "letra.png": png(40, 40), "ponto.png": png(1, 1), "texto.png": b"not a picture", "desenho.svg": SVG}
 
 
 class TestPictures(unittest.TestCase):
@@ -68,7 +68,7 @@ class TestPictures(unittest.TestCase):
             begin = start + 30 + sum(struct.unpack_from("<HH", raw, start + 26))
             data = raw[begin:begin + length]
             seen.append(zlib.decompress(data, -15) if compressed else data)
-        self.assertEqual(set(seen), {IMAGES[n] for n in ("capa.png", "mapa do cais.jpg", "sinal.png", "letra.png", "desenho.svg")})
+        self.assertEqual(set(seen), {IMAGES[n] for n in ("capa.png", "mapa do arco.jpg", "sinal.png", "letra.png", "desenho.svg")})
 
     def test_a_text_that_is_not_the_one_read_has_none(self):
         self.pages[0].text = "Outro texto."

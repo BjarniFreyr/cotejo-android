@@ -37,7 +37,7 @@ class TestPackage(ReaderCase):
             line = text.split("\n")[0]
             conn.execute(
                 """INSERT INTO highlights (document_id, zotero_key, kind, text, color, page_num, sort_index, position_json, tags_json)
-                   VALUES (?, 'TABLET01', 'highlight', ?, '#ffd400', 1, '0', ?, '["cod: mar"]')""",
+                   VALUES (?, 'TABLET01', 'highlight', ?, '#ffd400', 1, '0', ?, '["cod: luz"]')""",
                 (self.doc, line, json.dumps({"pageIndex": 0, "rects": [[38, height - 54, 510, height - 38]]})),
             )
             conn.execute("UPDATE documents SET zotero_key = 'ATTACH01' WHERE id = ?", (self.doc,))
@@ -51,7 +51,7 @@ class TestPackage(ReaderCase):
         self.assertEqual(len(data["citations"]), events)
         self.assertLessEqual({c["note_id"] for c in data["citations"]}, {n["id"] for n in data["notes"]})
         mark = data["pages"][0]["highlights"][0]
-        self.assertEqual((pages[1][mark["start"]:mark["end"]], mark["tags"]), (line, ["cod: mar"]))
+        self.assertEqual((pages[1][mark["start"]:mark["end"]], mark["tags"]), (line, ["cod: luz"]))
         # What the tablet needs to change it in Zotero, and to make others.
         self.assertEqual((mark["key"], mark["embedded"], json.loads(mark["position"])["pageIndex"]), ("TABLET01", False, 0))
         self.assertEqual(data["file"]["attachment"], "ATTACH01")

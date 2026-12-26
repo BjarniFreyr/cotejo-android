@@ -52,7 +52,7 @@ test('what changed in the computer comes, and joins what was done here', async (
   await read();
   expect(await marks(YELLOW)).toBe(3);
   inTheComputer('MADETH2E', [1, 10, 1, 4], { annotationColor: '#2ea8e5' });
-  zotero.edit('MARK0002', { annotationComment: 'do computador', tags: [{ tag: 'cod: mar', type: 1 }] });
+  zotero.edit('MARK0002', { annotationComment: 'do computador', tags: [{ tag: 'cod: luz', type: 1 }] });
   zotero.edit('MARK0003', { deleted: true });
   await b.tap(await at(6, 1));
   await press('Mudar para vermelho');
@@ -62,10 +62,10 @@ test('what changed in the computer comes, and joins what was done here', async (
   await b.tap(await at(14, 1)); // the one inside the PDF is only shown
   expect(await text()).toContain('Este destaque está dentro do arquivo PDF');
   expect(await b.run('!!document.querySelector("textarea, [data-edge]")')).toBe(false);
-  expect(zotero.items.get('MARK0002')).toMatchObject({ annotationColor: '#ff6666', annotationComment: 'do computador', tags: [{ tag: 'cod: mar', type: 1 }] });
+  expect(zotero.items.get('MARK0002')).toMatchObject({ annotationColor: '#ff6666', annotationComment: 'do computador', tags: [{ tag: 'cod: luz', type: 1 }] });
   await b.tap(await at(6, 1));
   expect(await b.run<string>('document.querySelector("textarea").value')).toBe('do computador');
-  expect(await b.run('!!document.querySelector("[data-code=mar]")')).toBe(true);
+  expect(await b.run('!!document.querySelector("[data-code=luz]")')).toBe(true);
   await b.tap(await at(10, 2));
   expect(await quote()).toBe('10 is here only');
   // Nothing changed since: it asks, and takes nothing.

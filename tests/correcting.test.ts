@@ -8,7 +8,7 @@ import { enter, koofr, start } from './koofr';
 import { add, address, at, b, chosen, fine, folder, go, handle, library, press, quote, settled, text } from './setup';
 
 type More = Parameters<typeof pack>[6];
-const LIBRARY = [['ZOTERO01', 'Eva Luz; Rui Sá', 'A terra e o mar', 2001, 0], ['', 'Ana Prado', 'O cais', 1990, 7]];
+const LIBRARY = [['ZOTERO01', 'Eva Luz; Rui Sá', 'A terra e a luz', 2001, 0], ['', 'Ana Prado', 'O arco', 1990, 7]];
 const panel = () => b.run<string>('document.querySelector("aside")?.innerText ?? ""');
 const has = (what: string) => b.until(what, async () => (await panel()).includes(what));
 const place = () => b.run<string>('document.querySelector("[data-queue]")?.innerText ?? ""');
@@ -70,12 +70,12 @@ test('the work cited is chosen from those of the computer, in one place or in al
   await has('no seu Zotero');
   await b.shot('correcting-form');
   await press('Eva Luz; Rui Sá');
-  expect(await b.run<string[]>('["autor", "titulo", "ano"].map((i) => document.getElementById(i).value)')).toEqual(['Eva Luz', 'A terra e o mar', '2001']);
+  expect(await b.run<string[]>('["autor", "titulo", "ano"].map((i) => document.getElementById(i).value)')).toEqual(['Eva Luz', 'A terra e a luz', '2001']);
   expect(await panel()).toContain('nas outras 11 citações');
   await b.tap(await b.run('(() => { const e = document.querySelector("aside [type=checkbox]"); e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()'));
   await press('Salvar');
   await has('Você corrigiu a obra citada, em 12 lugares');
-  await has('A terra e o mar, 2001');
+  await has('A terra e a luz, 2001');
   await b.shot('correcting-done');
   // Another thing is said of one of them, and undoing gives it back.
   await press('Não é citação');
@@ -226,7 +226,7 @@ test('a passage becomes a citation, which changes and goes away like the others'
   await wait(500);
   await pull('end', 5, 2);
   expect(await quote()).toBe('Here a sentence has the number of its note. Line 5 is');
-  expect(await field('titulo')).toBe('A terra e o mar');
+  expect(await field('titulo')).toBe('A terra e a luz');
   await b.shot('creating-form');
   await press('Salvar');
   await b.until('the citation', async () => (await text()).includes('Citação criada'));
@@ -234,7 +234,7 @@ test('a passage becomes a citation, which changes and goes away like the others'
   await b.shot('creating-done');
   await b.tap(await at(5, 1));
   await has('Você criou esta citação');
-  expect(await panel()).toContain('A terra e o mar, 2001');
+  expect(await panel()).toContain('A terra e a luz, 2001');
   // Its passage and its work change, a step each.
   await pull('end', 5, 4, 1, [5, 2]);
   await b.until('the passage', async () => (await quote()).endsWith('Line 5 is here only'));
@@ -243,14 +243,14 @@ test('a passage becomes a citation, which changes and goes away like the others'
   await press('Salvar');
   await has('O sal, 2001');
   await press('Desfazer a última');
-  await has('A terra e o mar, 2001');
+  await has('A terra e a luz, 2001');
   expect(await quote()).toContain('here only');
   await press('Fechar');
   await library();
   await enter();
   await b.until('the request', () => koofr.requests.all.length === 1);
   expect(koofr.requests.all[0]).toMatchObject({
-    what: 'create', of: [], made: expect.any(Number), about: { attachment: 'ATTACH22' }, cited: { author: 'Eva Luz', title: 'A terra e o mar', year: 2001, key: 'ZOTERO01' },
+    what: 'create', of: [], made: expect.any(Number), about: { attachment: 'ATTACH22' }, cited: { author: 'Eva Luz', title: 'A terra e a luz', year: 2001, key: 'ZOTERO01' },
     passage: { text: 'Here a sentence has the number of its note. Line 5 is here only', was: '', printed: '11', start: [1, expect.any(Number)] },
   });
   // It is there when the book opens again, and what may have reached the computer is taken back.

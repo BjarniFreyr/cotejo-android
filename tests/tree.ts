@@ -4,16 +4,16 @@ import { wait } from './browser';
 import { b, boxed, press } from './setup';
 import { addPack, connectTo, inTheComputer, noteOfCodes, panel, read, syncNow, zotero } from './zotero';
 
-export const META = { mar: { color: '#e5484d', memo: 'O que é do mar.', updatedAt: 5 }, 'mar/navio': { color: '#30a46c', memo: 'Só os de vela.', updatedAt: 5 }, terra: { color: '#3b82f6', memo: 'O chão.', updatedAt: 5 } };
-export const CODES = ['cod: mar/navio', 'cod: mar/porto', 'cod: terra', 'cod: vazio'];
+export const META = { luz: { color: '#e5484d', memo: 'O que é da luz.', updatedAt: 5 }, 'luz/lente': { color: '#30a46c', memo: 'Só os de vela.', updatedAt: 5 }, terra: { color: '#3b82f6', memo: 'O chão.', updatedAt: 5 } };
+export const CODES = ['cod: luz/lente', 'cod: luz/ponto', 'cod: terra', 'cod: vazio'];
 /** Three highlights in the book, one of another book, and one in the trash. */
 export async function library4(sending = true) {
   noteOfCodes(CODES, META);
-  inTheComputer('MARK0002', [1, 6, 0, 3], { tags: [{ tag: 'cod: mar/navio' }, { tag: 'cod: terra', type: 1 }, { tag: 'lida' }] });
-  inTheComputer('MARK0003', [1, 8, 0, 3], { tags: [{ tag: 'cod: mar/porto' }], annotationComment: 'do cais' });
+  inTheComputer('MARK0002', [1, 6, 0, 3], { tags: [{ tag: 'cod: luz/lente' }, { tag: 'cod: terra', type: 1 }, { tag: 'lida' }] });
+  inTheComputer('MARK0003', [1, 8, 0, 3], { tags: [{ tag: 'cod: luz/ponto' }], annotationComment: 'do arco' });
   inTheComputer('MARK0004', [1, 10, 0, 3]);
-  inTheComputer('MARK0005', [1, 12, 0, 3], { parentItem: 'OTHER222', tags: [{ tag: 'cod: mar / navio' }] });
-  inTheComputer('MARK0006', [1, 14, 0, 3], { deleted: true, tags: [{ tag: 'cod: mar/navio' }] });
+  inTheComputer('MARK0005', [1, 12, 0, 3], { parentItem: 'OTHER222', tags: [{ tag: 'cod: luz / lente' }] });
+  inTheComputer('MARK0006', [1, 14, 0, 3], { deleted: true, tags: [{ tag: 'cod: luz/lente' }] });
   await addPack([[1, 6, 0, 3], [1, 8, 0, 3], [1, 10, 0, 3]]);
   await connectTo(sending);
   await read();

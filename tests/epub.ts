@@ -9,11 +9,11 @@ import { ATTACHMENT } from './zotero';
 
 /** As `paragraph` writes it: the number of the note, after `Rui Sá.`, is that of the paragraph. */
 const pieces = (chapter: number, n: number): [text: string, style?: 'i' | 'sup'][] =>
-  [[`Parágrafo ${n} do capítulo ${chapter} fala do `], ['trabalho a bordo', 'i'], [' e cita Rui Sá.'], [String(n), 'sup'], [` Depois segue até o fim, com o que falta para encher as linhas da tela ${n}.`]];
+  [[`Parágrafo ${n} do capítulo ${chapter} fala do `], ['ensaio sem ponto', 'i'], [' e cita Rui Sá.'], [String(n), 'sup'], [` Depois segue até o fim, com o que falta para encher as linhas da tela ${n}.`]];
 /** The chapters before the notes, and how many paragraphs each has. */
 const LONG = [40, 12];
-const NOTE = (n: number) => `${n}. Rui Sá, Livro do mar (Rio: Editora, 1980), ${n}.`;
-export const TITLES = ['O cais', 'A terra', 'Notas'];
+const NOTE = (n: number) => `${n}. Rui Sá, Livro da luz (Rio: Editora, 1980), ${n}.`;
+export const TITLES = ['O arco', 'A terra', 'Notas'];
 
 /** A picture of one colour. */
 function png(width: number, height: number, colour: [number, number, number]): Uint8Array {
@@ -111,7 +111,7 @@ export function epubPack(size: number, { marks = [], title = 'An Invented EPUB',
   }
   if (pictures) {
     const { text } = pages[0];
-    Object.assign(pages[0], { pictures: [{ ...MAP, at: text.indexOf('Parágrafo 3 do'), alt: 'Mapa do cais' }, { ...SIGN, at: text.indexOf(' Rui Sá.5') }] });
+    Object.assign(pages[0], { pictures: [{ ...MAP, at: text.indexOf('Parágrafo 3 do'), alt: 'Mapa do arco' }, { ...SIGN, at: text.indexOf(' Rui Sá.5') }] });
     Object.assign(pages[2], { pictures: Array(5).fill({ ...MAP, at: pages[2].text.length }) });
     pages.push({ ...pages[2], page_num: 4, printed_page: '', text: '', body: [0, 0], format: { title: 'Notas', marks: [], breaks: [] }, highlights: [], pictures: [{ ...MAP, at: 0 }] } as typeof pages[number]);
   }
@@ -119,7 +119,7 @@ export function epubPack(size: number, { marks = [], title = 'An Invented EPUB',
     const { text } = pages[n.marker_page - 1];
     const start = text.lastIndexOf('\n', n.marker_start) + 1;
     return {
-      id: n.id, cited_work_id: 1, cited_author_name: 'Rui Sá', cited_title: 'Livro do mar', cited_year: 1980, cited_kind: 'work', cited_zotero_key: '', stance: 'cites', engagement_depth: '', page_num: n.marker_page, printed_page: `“${TITLES[n.marker_page - 1]}”, § ${Number(n.number) + 1}`, document_id: 1,
+      id: n.id, cited_work_id: 1, cited_author_name: 'Rui Sá', cited_title: 'Livro da luz', cited_year: 1980, cited_kind: 'work', cited_zotero_key: '', stance: 'cites', engagement_depth: '', page_num: n.marker_page, printed_page: `“${TITLES[n.marker_page - 1]}”, § ${Number(n.number) + 1}`, document_id: 1,
       start_page: n.marker_page, start_pos: start, end_page: n.marker_page, end_pos: n.marker_start, note_id: n.id, confidence: 'high', review: '', quote_passage: text.slice(start, n.marker_start), note_text: n.text, explanation: '',
       origins: [{ page: n.marker_page, pos: n.marker_start, note: n.number, raw: n.text }],
     };

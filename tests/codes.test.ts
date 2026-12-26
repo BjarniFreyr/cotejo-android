@@ -22,9 +22,9 @@ test('the list has the parents, in order, and a new code is written as the other
 });
 
 test('two spellings are one code, also on a highlight', () => {
-  expect(withCode(['cod:Mar', 'outra'], 'cod: mar')).toEqual(['cod:Mar', 'outra']);
-  expect(withCode(['outra'], 'cod: mar')).toEqual(['cod: mar', 'outra']);
-  expect(withoutCode(['cod:Mar', 'cod: mar', 'cod: mar/navio', 'mar'], 'mar')).toEqual(['cod: mar/navio', 'mar']);
+  expect(withCode(['cod:Luz', 'outra'], 'cod: luz')).toEqual(['cod:Luz', 'outra']);
+  expect(withCode(['outra'], 'cod: luz')).toEqual(['cod: luz', 'outra']);
+  expect(withoutCode(['cod:Luz', 'cod: luz', 'cod: luz/lente', 'luz'], 'luz')).toEqual(['cod: luz/lente', 'luz']);
 });
 
 test('colours and memos come from the note, the latest one, and what was deleted goes', () => {
@@ -41,8 +41,8 @@ test('colours and memos come from the note, the latest one, and what was deleted
 });
 
 test('searching finds the words in any order, first where they begin', () => {
-  const codes = codesOf(undefined, ['cod: Captação/menores', 'cod: Castigo', 'cod: Navio/castigo físico', 'cod: Recastigar']);
-  expect(search(codes, 'castigo').map((c) => c.path)).toEqual(['Castigo', 'Navio/castigo físico']);
-  expect(search(codes, 'castig').map((c) => c.path)).toEqual(['Castigo', 'Navio/castigo físico', 'Recastigar']);
-  expect(search(codes, 'menores captacao').map((c) => c.path)).toEqual(['Captação/menores']);
+  const codes = codesOf(undefined, ['cod: Iluminação/cores', 'cod: Ensaio', 'cod: Palco/ensaio técnico', 'cod: Reensaiar']);
+  expect(search(codes, 'ensaio').map((c) => c.path)).toEqual(['Ensaio', 'Palco/ensaio técnico']);
+  expect(search(codes, 'ensai').map((c) => c.path)).toEqual(['Ensaio', 'Palco/ensaio técnico', 'Reensaiar']);
+  expect(search(codes, 'cores iluminacao').map((c) => c.path)).toEqual(['Iluminação/cores']);
 });

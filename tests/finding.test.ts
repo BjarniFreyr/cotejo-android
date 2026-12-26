@@ -12,7 +12,7 @@ const CITED = {
   3: { cited_author_name: 'Júlia Ávila', cited_title: 'O império', cited_year: 1950 }, 7: { cited_kind: 'letter', cited_author_name: 'Barão de Sá' }, 9: { cited_kind: 'law', cited_title: 'Lei de 1831' },
   11: { start_page: 0, start_pos: 0, end_page: 0, end_pos: 0 },
 };
-const MARKED = { 0: { color: '#ff6666', comment: 'Ver também a Ação', tags: ['cod: mar/navio', 'lida'] }, 1: { tags: ['cod: terra'] }, 2: { color: '#ff6666', comment: 'De outro programa' } };
+const MARKED = { 0: { color: '#ff6666', comment: 'Ver também a Ação', tags: ['cod: luz/lente', 'lida'] }, 1: { tags: ['cod: terra'] }, 2: { color: '#ff6666', comment: 'De outro programa' } };
 beforeEach(async () => {
   await press('Fechar');
   await library();
@@ -139,7 +139,7 @@ test('the highlights of the book are listed, filtered, and opened where they are
   const [, , inside, last] = await listed();
   expect(inside.text).toContain('p. 15 · dentro do PDF');
   expect(last.text).toContain('Ver também a Ação');
-  expect(last.text).toContain('mar › navio');
+  expect(last.text).toContain('luz › lente');
   await b.shot('marks');
   const keys = async () => (await listed()).map((l) => l.key.slice(-1)).join('');
   await press('Só vermelho');
@@ -153,10 +153,10 @@ test('the highlights of the book are listed, filtered, and opened where they are
   expect(await keys()).toBe('42');
   await press('Com comentário');
   const code = async (value: string) => { await b.run(`(() => { const s = document.querySelector('aside select'); s.value = ${JSON.stringify(value)}; s.dispatchEvent(new Event('change', { bubbles: true })); })()`); await wait(100); };
-  expect(await b.run<string[]>('[...document.querySelectorAll("aside option")].map((o) => o.text)')).toEqual(['Todos os códigos', 'Sem código', 'mar', 'mar › navio', 'terra']);
+  expect(await b.run<string[]>('[...document.querySelectorAll("aside option")].map((o) => o.text)')).toEqual(['Todos os códigos', 'Sem código', 'luz', 'luz › lente', 'terra']);
   await code('/');
   expect(await keys()).toBe('54');
-  await code('mar'); // also what is under it
+  await code('luz'); // also what is under it
   expect(await keys()).toBe('2');
   // Opened: the page, the highlight with its handles, and its form.
   await press('p. 18');

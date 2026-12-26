@@ -44,7 +44,7 @@ test('in an EPUB, pictures, links and citations are not empty places', async () 
   expect(await header()).toBe(false);
   await wait(500);
   await b.tap(await where(1, 'Parágrafo 2 do'));
-  expect([await quote(), await header()]).toEqual(['Parágrafo 2 do capítulo 1 fala do trabalho a bordo e cita Rui Sá.', false]);
+  expect([await quote(), await header()]).toEqual(['Parágrafo 2 do capítulo 1 fala do ensaio sem ponto e cita Rui Sá.', false]);
   await wait(500);
   await b.tap(beside);
   await wait(500);
@@ -70,7 +70,7 @@ test('an EPUB without printed pages is gone through by its parts, and along its 
   expect(await b.run<string>('document.querySelector("dialog form input").inputMode')).toBe('numeric');
   await slide(0.35); // inside the first chapter, which is the longest
   expect(await along()).toContain('Parte · 1/3');
-  expect(await along()).toContain('O cais');
+  expect(await along()).toContain('O arco');
   await b.shot('epub-goto');
   const moved = await scrolled();
   expect(moved).toBeGreaterThan(1000);

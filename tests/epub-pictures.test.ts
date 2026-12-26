@@ -64,7 +64,7 @@ test('a picture that is touched is shown alone, and grows', async () => {
   await wait(300);
   const alone = () => b.run<{ width: number; height: number; title: string; middle: number }>(`(() => { const r = document.querySelector('dialog .picture img').getBoundingClientRect(); return { width: r.width, height: r.height, title: document.querySelector('dialog p').innerText, middle: r.x + r.width / 2 }; })()`);
   const whole = await alone();
-  expect(whole.title).toBe('Mapa do cais');
+  expect(whole.title).toBe('Mapa do arco');
   expect(whole.height).toBeGreaterThan(450); // as much as the screen has
   expect(whole.height).toBeLessThan(612);
   await b.shot('epub-picture-alone');

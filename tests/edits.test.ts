@@ -12,7 +12,7 @@ const paths = (book: ReturnType<typeof read>) => codesOf(book, []).map((c) => [c
 const move = (from: string, to: string | null): Move => ({ what: 'move', from, to, head: 'cod: ' });
 
 test('a move takes what is under the code, however it is written, and leaves the others', () => {
-  expect(movedTags(['cod: Mar', 'cod:mar/Navio', 'cod: marinha', 'mar'], [move('mar', 'Água/mar')])).toEqual(['cod: marinha', 'cod: Água/mar', 'cod: Água/mar/Navio', 'mar']);
+  expect(movedTags(['cod: Luz', 'cod:luz/Lente', 'cod: luzeiro', 'luz'], [move('luz', 'Água/luz')])).toEqual(['cod: luzeiro', 'cod: Água/luz', 'cod: Água/luz/Lente', 'luz']);
   expect(movedTags(['cod: a', 'cod: b', 'x'], [move('a', 'b')])).toEqual(['cod: b', 'x']);
   expect(movedTags(['cod: a/b', 'cod: ab'], [move('a', null)])).toEqual(['cod: ab']);
   expect(movedTags(['cod: a'], [move('a', 'b'), move('b', 'c')])).toEqual(['cod: c']);
@@ -57,18 +57,18 @@ test('colours and memos: what is not said stays, and what somebody wrote later c
 });
 
 test('names that cannot be, and those that join', () => {
-  const codes = codesOf(read(['cod: Mar/navio', 'cod: Mar/navio/navio', 'cod: Terra']), []);
+  const codes = codesOf(read(['cod: Luz/lente', 'cod: Luz/lente/lente', 'cod: Terra']), []);
   expect(moveTo(codes, 'terra', 'Terra')).toBeNull();
   expect(moveTo(codes, 'terra', 'terra')).toEqual({ move: { what: 'move', from: 'terra', to: 'terra', head: 'cod: ' }, joins: false });
-  expect(moveTo(codes, 'terra', 'MAR / chão')).toEqual({ move: { what: 'move', from: 'terra', to: 'Mar/chão', head: 'cod: ' }, joins: false });
-  expect(moveTo(codes, 'terra', 'mar')).toMatchObject({ move: { to: 'Mar' }, joins: true });
-  expect(() => moveTo(codes, 'mar', 'mar/outro')).toThrow('dentro dele mesmo');
+  expect(moveTo(codes, 'terra', 'LUZ / chão')).toEqual({ move: { what: 'move', from: 'terra', to: 'Luz/chão', head: 'cod: ' }, joins: false });
+  expect(moveTo(codes, 'terra', 'luz')).toMatchObject({ move: { to: 'Luz' }, joins: true });
+  expect(() => moveTo(codes, 'luz', 'luz/outro')).toThrow('dentro dele mesmo');
   expect(() => moveTo(codes, 'terra', ' / ')).toThrow('Escreva');
   expect(() => moveTo(codes, 'terra', 'x'.repeat(256))).toThrow('longo');
-  expect(() => moveTo(codes, 'mar', 'x'.repeat(245))).toThrow('longo'); // for those under it
-  expect(() => moveTo(codes, 'mar/navio', 'Mar')).toThrow('nome que este tem agora'); // to do it twice would be another thing
-  expect(removal(codes, 'mar').to).toBeNull();
-  expect(below(codes, 'mar').map((c) => c.path)).toEqual(['Mar/navio', 'Mar/navio/navio']);
+  expect(() => moveTo(codes, 'luz', 'x'.repeat(245))).toThrow('longo'); // for those under it
+  expect(() => moveTo(codes, 'luz/lente', 'Luz')).toThrow('nome que este tem agora'); // to do it twice would be another thing
+  expect(removal(codes, 'luz').to).toBeNull();
+  expect(below(codes, 'luz').map((c) => c.path)).toEqual(['Luz/lente', 'Luz/lente/lente']);
 });
 
 test('the note says all of it, keeps what is of other prefixes, and is not written when it says the same', () => {

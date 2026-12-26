@@ -9,15 +9,15 @@ beforeEach(begin);
 test('an EPUB is read as text, with its notes and citations', async () => {
   await read();
   expect(await b.run('getComputedStyle(document.querySelector("[data-chapter] h2")).fontWeight')).toBe('600');
-  expect(await b.run('document.querySelector("[data-chapter] i").textContent')).toBe('trabalho a bordo');
+  expect(await b.run('document.querySelector("[data-chapter] i").textContent')).toBe('ensaio sem ponto');
   expect(await text()).toContain('p. 11 · 1/3');
   const { x, y } = await where(1, '2 Depois'); // the number of the second note
   await b.tap({ x, y });
-  expect(await text()).toContain('Livro do mar');
-  expect(await text()).toContain('2. Rui Sá, Livro do mar');
+  expect(await text()).toContain('Livro da luz');
+  expect(await text()).toContain('2. Rui Sá, Livro da luz');
   await b.shot('epub-note');
   await b.tap(await where(1, 'Parágrafo 3 do')); // the passage of a citation
-  expect(await quote()).toBe('Parágrafo 3 do capítulo 1 fala do trabalho a bordo e cita Rui Sá.');
+  expect(await quote()).toBe('Parágrafo 3 do capítulo 1 fala do ensaio sem ponto e cita Rui Sá.');
   fine();
 });
 

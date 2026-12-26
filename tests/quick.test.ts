@@ -63,14 +63,14 @@ test('the codes of the highlight just made are chosen without opening it, also w
   await does('Códigos');
   expect(await boxed()).toBe(true);
   expect(await toast()).toBe('');
-  await create('mar');
-  expect(await b.run('document.querySelector("dialog [role=status]").innerText')).toBe('mar');
+  await create('luz');
+  expect(await b.run('document.querySelector("dialog [role=status]").innerText')).toBe('luz');
   await press('Pronto');
   expect([await boxed(), await header(), await panel()]).toEqual([false, false, false]); // on with the reading
   await wait(300);
   await b.tap(await at(6, 1));
   expect(await quote()).toBe('Line 6 is here');
-  expect(await tags()).toEqual(['mar']);
+  expect(await tags()).toEqual(['luz']);
   fine();
 });
 
@@ -204,7 +204,7 @@ test('the last codes used go on and off with a touch, where they are', async () 
   await open();
   await press('Fechar');
   await library();
-  noteOfCodes(['cod: a', 'cod: b', 'cod: c', 'cod: mar/navio', 'cod: terra'], { terra: { color: '#30a46c', updatedAt: 5 } });
+  noteOfCodes(['cod: a', 'cod: b', 'cod: c', 'cod: luz/lente', 'cod: terra'], { terra: { color: '#30a46c', updatedAt: 5 } });
   inTheComputer('MARK0002', [1, 6, 0, 3], { tags: [{ tag: 'cod: terra' }] });
   await addPack([[1, 6, 0, 3]]);
   await connectTo(false);
@@ -213,31 +213,31 @@ test('the last codes used go on and off with a touch, where they are', async () 
   await b.tap(await at(8, 1));
   expect(await offered()).toEqual([]); // none was used yet
   await press('Pôr códigos');
-  await press('Códigos de mar');
-  for (const name of ['a', 'terra', 'b', 'mar/navio', 'c']) await press(name);
+  await press('Códigos de luz');
+  for (const name of ['a', 'terra', 'b', 'luz/lente', 'c']) await press(name);
   await press('Pronto');
-  expect(await tags()).toEqual(['a', 'b', 'c', 'mar/navio', 'terra']);
+  expect(await tags()).toEqual(['a', 'b', 'c', 'luz/lente', 'terra']);
   expect(await offered()).toEqual([]);
 
   // On the next one, the last four, in the order of the list and with its colours.
   await mark(10);
   await b.tap(await at(10, 1));
-  expect(await offered()).toEqual(['b', 'c', 'mar/navio', 'terra']);
+  expect(await offered()).toEqual(['b', 'c', 'luz/lente', 'terra']);
   expect(await css('[data-quick=terra] span', 'backgroundColor')).toBe('rgb(48, 164, 108)');
   const spot = (key: string) => place(`document.querySelector('[data-quick="${key}"]')`);
   const before = await spot('terra');
   expect(before.height).toBeGreaterThanOrEqual(44);
   await b.tap(before);
-  expect(await offered()).toEqual(['b', 'c', 'mar/navio', 'terra ✓']);
+  expect(await offered()).toEqual(['b', 'c', 'luz/lente', 'terra ✓']);
   expect(await tags()).toEqual(['terra']); // once, and not also among the others
   expect(await spot('terra')).toEqual(before);
   await b.shot('quick-codes');
-  await b.tap(await spot('mar/navio'));
-  expect(await tags()).toEqual(['mar/navio', 'terra']);
+  await b.tap(await spot('luz/lente'));
+  expect(await tags()).toEqual(['luz/lente', 'terra']);
   await b.tap(await spot('terra'));
-  expect(await tags()).toEqual(['mar/navio']);
+  expect(await tags()).toEqual(['luz/lente']);
   await press('Desfazer a última'); // each touch is a step
-  expect(await tags()).toEqual(['mar/navio', 'terra']);
+  expect(await tags()).toEqual(['luz/lente', 'terra']);
   await press('Desfazer a última');
   await press('Desfazer a última');
   expect(await tags()).toEqual([]);
@@ -246,7 +246,7 @@ test('the last codes used go on and off with a touch, where they are', async () 
   await wait(300);
   await b.tap(await at(6, 1));
   expect(await tags()).toEqual(['terra']);
-  expect(await offered()).toEqual(['a', 'b', 'c', 'mar/navio']);
+  expect(await offered()).toEqual(['a', 'b', 'c', 'luz/lente']);
   await press('Tirar terra');
   expect(await tags()).toEqual([]);
   fine();

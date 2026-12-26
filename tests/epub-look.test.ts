@@ -15,9 +15,9 @@ test('the text looks as the book wants it, and is still the same text', async ()
   leave({ look: true });
   await read();
   await b.shot('epub-look');
-  expect(await css(1, 'O cais', 'fontSize')).toBe('38px');
-  expect(await css(1, 'O cais', 'textAlign')).toBe('center');
-  expect(await css(1, 'O cais', 'fontStyle', true)).toBe('italic');
+  expect(await css(1, 'O arco', 'fontSize')).toBe('38px');
+  expect(await css(1, 'O arco', 'textAlign')).toBe('center');
+  expect(await css(1, 'O arco', 'fontStyle', true)).toBe('italic');
   expect(await css(1, 'Parágrafo 1 do', 'textAlign')).toBe('justify');
   expect(await css(1, 'Parágrafo 1 do', 'textTransform', true)).toBe('uppercase');
   expect(await css(1, 'tela 3', 'color', true)).toBe('rgb(29, 78, 216)');

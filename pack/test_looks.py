@@ -24,7 +24,7 @@ p.forte { font-weight: 700 !important } #um { font-weight: normal }
 p.recuo { margin: 1em 10% 2em 4em; text-indent: -2em }
 @media print { p { text-align: right } } @media screen { .tela { text-align: right } }
 """
-BODY = """<div class="titulo">O cais</div>
+BODY = """<div class="titulo">O arco</div>
 <p>Um <i>texto</i> <span class="versal">comum</span> e <span class="branco">claro</span>, <span class="cinza">azulado</span>.<a class="nota" href="n.xhtml#n1">1</a></p>
 <div class="lista"><a class="num" href="n.xhtml#n2">1.1</a> <a href="n.xhtml#n2">Mapas</a> <a href="http://fora.example/x">fora</a></div>
 <p class="forte" id="um">Forte.</p><p class="recuo">Recuado<br/>em baixo<br/><br/>e mais.</p>
@@ -58,7 +58,7 @@ class TestLooks(unittest.TestCase):
 
     def test_the_paragraphs(self):
         self.assertEqual([s for s, _ in self.look["lines"]], [0] + [i + 1 for i, c in enumerate(self.text) if c == "\n"])
-        self.assertEqual(self.line("O cais"), {"size": 2.0, "align": "center", "gap": 3.0})  # the size of the text of the book is 1
+        self.assertEqual(self.line("O arco"), {"size": 2.0, "align": "center", "gap": 3.0})  # the size of the text of the book is 1
         self.assertEqual(self.line("Um texto"), {"align": "justify", "indent": 1.5})
         self.assertEqual(self.line("Recuado"), {"align": "justify", "indent": -2.0, "left": 4.0, "right": 4.0, "gap": 1.0})  # a tenth of the width, over 0.9
         self.assertEqual(self.line("Três"), {"left": 2.5, "gap": 2.0, "item": "3."})
@@ -70,7 +70,7 @@ class TestLooks(unittest.TestCase):
         self.assertGreater(last["gap"], 1)  # the empty paragraph
 
     def test_the_text(self):
-        self.assertEqual(self.run_of("O cais"), {"italic": True, "color": "#800000"})
+        self.assertEqual(self.run_of("O arco"), {"italic": True, "color": "#800000"})
         self.assertEqual(self.run_of("texto"), {"italic": True})
         self.assertEqual(self.run_of("comum"), {"caps": True, "space": 0.1})
         self.assertEqual(self.run_of("claro"), {})  # white could not be seen

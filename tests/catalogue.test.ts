@@ -14,30 +14,30 @@ beforeEach(async () => {
 
 test('the tree opens and closes whole, leaves out the empty ones, and a touch lists the highlights with the memo', async () => {
   await library4();
-  expect(await shown()).toEqual(['mar 2', 'terra 1', 'vazio 0']);
+  expect(await shown()).toEqual(['luz 2', 'terra 1', 'vazio 0']);
   expect(await text()).toContain('5 códigos · 4 neste livro');
   await press('Expandir todos');
-  expect(await shown()).toEqual(['mar 2', 'mar/navio 1', 'mar/porto 1', 'terra 1', 'vazio 0']);
+  expect(await shown()).toEqual(['luz 2', 'luz/lente 1', 'luz/ponto 1', 'terra 1', 'vazio 0']);
   await b.shot('catalogue-tree');
   await press('Ocultar vazios');
-  expect(await shown()).toEqual(['mar 2', 'mar/navio 1', 'mar/porto 1', 'terra 1']);
+  expect(await shown()).toEqual(['luz 2', 'luz/lente 1', 'luz/ponto 1', 'terra 1']);
   await press('Recolher todos');
-  expect(await shown()).toEqual(['mar 2', 'terra 1']);
-  await press('Expandir mar');
+  expect(await shown()).toEqual(['luz 2', 'terra 1']);
+  await press('Expandir luz');
   await b.run(`(() => { const i = document.querySelector('aside input'); i.focus(); })()`);
-  await b.send('Input.insertText', { text: 'PORT' });
-  await has(['mar 2', 'mar/porto 1']); // with what it is under
+  await b.send('Input.insertText', { text: 'PONT' });
+  await has(['luz 2', 'luz/ponto 1']); // with what it is under
   await press('Limpar');
-  await has(['mar 2', 'mar/navio 1', 'mar/porto 1', 'terra 1']);
-  await press('Ver mar');
+  await has(['luz 2', 'luz/lente 1', 'luz/ponto 1', 'terra 1']);
+  await press('Ver luz');
   const listed = () => b.run<string[]>('[...document.querySelectorAll("[data-listed]")].map((e) => e.dataset.listed)');
   expect(await listed()).toEqual(['MARK0002', 'MARK0003']);
-  expect(await b.run('document.querySelector("[data-chosen-code]").innerText')).toContain('O que é do mar.');
+  expect(await b.run('document.querySelector("[data-chosen-code]").innerText')).toContain('O que é da luz.');
   await b.shot('catalogue-list');
   await press('Copiar estes destaques');
   const copy = await b.run<string>('window.copy');
-  expect(copy).toContain('mar › navio; terra)');
-  expect(copy).toContain('Comentário: do cais');
+  expect(copy).toContain('luz › lente; terra)');
+  expect(copy).toContain('Comentário: do arco');
   await press('Códigos');
   await press('Destaques sem código');
   expect(await listed()).toEqual(['MARK0004']);
@@ -46,7 +46,7 @@ test('the tree opens and closes whole, leaves out the empty ones, and a touch li
   await go(address());
   await settled();
   await tree();
-  expect(await shown()).toEqual(['mar 2', 'terra 1']);
+  expect(await shown()).toEqual(['luz 2', 'terra 1']);
   fine();
 });
 
@@ -54,26 +54,26 @@ test('a new code is seen at once, whatever the tree was showing', async () => {
   await library4();
   const make = async (name: string) => { await press('+ Novo'); await b.send('Input.insertText', { text: name }); await submit(); await closed(); };
   await press('Ocultar vazios');
-  await has(['mar 2', 'terra 1']);
+  await has(['luz 2', 'terra 1']);
   expect(await text()).toContain('1 oculto');
   await make('Céu/nuvem'); // empty, and under one that is empty too
-  await has(['céu 0', 'céu/nuvem 0', 'mar 2', 'terra 1']);
+  await has(['céu 0', 'céu/nuvem 0', 'luz 2', 'terra 1']);
   await press('Recolher todos');
   await b.run(`document.querySelector('aside input').focus()`);
   await b.send('Input.insertText', { text: 'terra' });
   await has(['terra 1']);
-  await make('mar/peixe'); // that search does not have it
+  await make('luz/opaca'); // that search does not have it
   expect(await b.run('document.querySelector("aside input").value')).toBe('');
-  await has(['céu 0', 'mar 2', 'mar/navio 1', 'mar/peixe 0', 'mar/porto 1', 'terra 1']);
+  await has(['céu 0', 'luz 2', 'luz/lente 1', 'luz/opaca 0', 'luz/ponto 1', 'terra 1']);
   // One that has another name stays too, and hiding them again hides them.
-  await press('Editar mar › peixe');
-  await fill('input:not([type])', 'alga');
+  await press('Editar luz › opaca');
+  await fill('input:not([type])', 'arco');
   await submit();
   await closed();
-  await has(['céu 0', 'mar 2', 'mar/alga 0', 'mar/navio 1', 'mar/porto 1', 'terra 1']);
+  await has(['céu 0', 'luz 2', 'luz/arco 0', 'luz/lente 1', 'luz/ponto 1', 'terra 1']);
   await press('Ocultar vazios');
   await press('Ocultar vazios');
-  await has(['mar 2', 'mar/navio 1', 'mar/porto 1', 'terra 1']);
+  await has(['luz 2', 'luz/lente 1', 'luz/ponto 1', 'terra 1']);
   // In a long tree it is brought into view.
   await press('Ocultar vazios');
   for (const name of ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'zebra']) await make(name);
@@ -84,7 +84,7 @@ test('a new code is seen at once, whatever the tree was showing', async () => {
   expect([await seen('areia'), await seen('zebra')]).toEqual([true, false]);
   // While several are chosen, what shows them stays at hand.
   await press('Selecionar');
-  await press('Escolher mar');
+  await press('Escolher luz');
   await press('Escolher zebra');
   expect(await b.run(`(() => { const r = document.querySelector('aside .btn-primary').getBoundingClientRect(); return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.innerText; })()`)).toBe('Ver 2 destaques');
   await b.shot('catalogue-picking-long');
@@ -98,30 +98,30 @@ test('several codes are chosen, and the list has the highlights of any of them',
   await press('Expandir todos');
   await press('Selecionar');
   expect(await b.run('document.querySelector("aside .btn-primary").disabled')).toBe(true);
-  await press('Escolher mar › porto');
+  await press('Escolher luz › ponto');
   await press('Escolher terra');
-  expect(await chosen()).toEqual(['mar/porto', 'terra']);
+  expect(await chosen()).toEqual(['luz/ponto', 'terra']);
   expect(await text()).toContain('2 escolhidos');
   await b.shot('catalogue-picking');
   await press('Ver 2 destaques');
   expect(await listed()).toEqual(['MARK0002', 'MARK0003']);
   expect(await b.run('document.querySelector("aside select").selectedOptions[0].innerText')).toBe('2 códigos escolhidos');
   await b.shot('catalogue-picked');
-  await press('Tirar mar › porto da escolha');
+  await press('Tirar luz › ponto da escolha');
   expect(await listed()).toEqual(['MARK0002']);
   // Back in the tree the choice is as it was left. One takes those under it along.
   await press('Códigos');
   expect(await chosen()).toEqual(['terra']);
-  await press('Escolher mar › navio');
-  await press('Escolher mar');
-  expect(await chosen()).toEqual(['mar', 'mar/navio', 'mar/porto', 'terra']);
+  await press('Escolher luz › lente');
+  await press('Escolher luz');
+  expect(await chosen()).toEqual(['luz', 'luz/lente', 'luz/ponto', 'terra']);
   await press('Escolher terra');
   await press('Destaques sem código');
   await press('Ver 3 destaques');
   expect(await listed()).toEqual(['MARK0002', 'MARK0003', 'MARK0004']);
   await press('Códigos');
   await press('Cancelar');
-  await press('Ver mar › navio');
+  await press('Ver luz › lente');
   expect(await listed()).toEqual(['MARK0002']);
   fine();
 });
@@ -136,7 +136,7 @@ test('a code and those under it are made in one box, and go to the note without 
   await b.shot('catalogue-new');
   await submit();
   await closed();
-  await has(['céu 0', 'mar 2', 'terra 1', 'vazio 0']);
+  await has(['céu 0', 'luz 2', 'terra 1', 'vazio 0']);
   await press('Editar Céu');
   await press('Novo subcódigo');
   await b.send('Input.insertText', { text: 'nuvem' });
@@ -148,11 +148,11 @@ test('a code and those under it are made in one box, and go to the note without 
   await fill('input:not([type])', 'estrela');
   await submit();
   await closed();
-  await has(['céu 0', 'céu/estrela 0', 'céu/nuvem 0', 'mar 2', 'terra 1', 'vazio 0']);
+  await has(['céu 0', 'céu/estrela 0', 'céu/nuvem 0', 'luz 2', 'terra 1', 'vazio 0']);
   await b.until('the note', () => note().codes.includes('cod: Céu/estrela'), 12000);
   expect(note().codes).toEqual(['cod: Céu', 'cod: Céu/estrela', 'cod: Céu/nuvem', ...CODES]);
   expect(note().meta.céu).toMatchObject({ color: '#a855f7', memo: 'O que está acima.\nE além.' });
-  expect(note().meta.mar).toEqual(META.mar);
+  expect(note().meta.luz).toEqual(META.luz);
   expect(prefixesOf(zotero.notes[0].note)['tema:']).toEqual({ codes: ['tema: x'], meta: {} });
   expect(new Set(sent())).toEqual(new Set(['CODEBK22']));
   // It has nothing left to send, and says so.
@@ -162,7 +162,7 @@ test('a code and those under it are made in one box, and go to the note without 
 
 test('the colour and the memo change, also of those under it, and nothing written is lost by a slip', async () => {
   await library4();
-  await press('Editar mar');
+  await press('Editar luz');
   await fill('textarea', 'Outro memo.');
   await b.tap({ x: 20, y: 560 });
   await b.until('the question', async () => (await text()).includes('Sair sem guardar?'));
@@ -175,13 +175,13 @@ test('the colour and the memo change, also of those under it, and nothing writte
   await b.shot('catalogue-edit');
   await submit();
   await closed();
-  await b.until('the note', () => note().meta['mar/porto']?.color === '#f76b15', 12000);
-  expect(note().meta.mar).toMatchObject({ color: '#f76b15', memo: 'Outro memo.' });
-  expect(note().meta['mar/navio']).toMatchObject({ color: '#f76b15', memo: 'Só os de vela.' });
+  await b.until('the note', () => note().meta['luz/ponto']?.color === '#f76b15', 12000);
+  expect(note().meta.luz).toMatchObject({ color: '#f76b15', memo: 'Outro memo.' });
+  expect(note().meta['luz/lente']).toMatchObject({ color: '#f76b15', memo: 'Só os de vela.' });
   // Undone after Zotero has it: it is written as it was.
   await press('Desfazer');
-  await b.until('the note', () => note().meta.mar.color === '#e5484d', 12000);
-  expect([note().meta.mar.memo, note().meta['mar/navio'].color, note().meta['mar/porto'].color]).toEqual(['O que é do mar.', '#30a46c', undefined]);
+  await b.until('the note', () => note().meta.luz.color === '#e5484d', 12000);
+  expect([note().meta.luz.memo, note().meta['luz/lente'].color, note().meta['luz/ponto'].color]).toEqual(['O que é da luz.', '#30a46c', undefined]);
   // Of what was changed in the computer later, that is what counts.
   await offline();
   await press('Editar terra');
@@ -209,7 +209,7 @@ test('on the screen of a phone, lying down or standing', async () => {
     await b.send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true });
     await wait(300);
     await b.shot(`catalogue-phone-${name}`);
-    await press('Editar mar');
+    await press('Editar luz');
     await b.shot(`catalogue-phone-${name}-edit`);
     expect(await b.run('(() => { const d = document.querySelector("dialog"); return d.scrollWidth <= d.clientWidth && d.getBoundingClientRect().right <= innerWidth; })()')).toBe(true);
     await press('Cancelar');

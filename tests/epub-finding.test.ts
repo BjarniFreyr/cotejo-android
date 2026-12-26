@@ -50,14 +50,14 @@ test('without printed pages, a place says its chapter', async () => {
 test('the highlights of an EPUB are listed, and opened where they are', async () => {
   const marks: Marked[] = [
     { key: 'MARK0003', text: 'Parágrafo 5 do capítulo 2', cfi: 'epubcfi(/6/4!/4/12,/1:0,/1:25)', sort: '00001|00000600', color: '#ff6666', comment: 'Sobre a terra', tags: ['cod: terra'] },
-    { key: 'MARK0002', text: 'O cais', cfi: 'epubcfi(/6/2!/4/2,/1:0,/1:6)', sort: '00000|00000000' },
+    { key: 'MARK0002', text: 'O arco', cfi: 'epubcfi(/6/2!/4/2,/1:0,/1:6)', sort: '00000|00000000' },
   ];
   leave({ marks });
   await read();
   await pull(1, 'Depois segue', 'até o fim');
   await press('Destacar em verde');
   await press('Destaques');
-  expect((await listed()).map((l) => l.text.split('\n')[1])).toEqual(['O cais', 'Depois segue até o fim,', 'Parágrafo 5 do capítulo 2']);
+  expect((await listed()).map((l) => l.text.split('\n')[1])).toEqual(['O arco', 'Depois segue até o fim,', 'Parágrafo 5 do capítulo 2']);
   await b.shot('epub-marks-list');
   await press('Com comentário');
   await b.run('void document.querySelector("[data-listed]").click()');
@@ -83,7 +83,7 @@ test('the citations of a whole EPUB are listed, some at a time, and opened', asy
   expect(await cited()).toHaveLength(50);
   await press('Mostrar mais 2');
   expect(await cited()).toHaveLength(52);
-  await searchFor('mar sa');
+  await searchFor('luz sa');
   expect(await text()).toContain('52 citações');
   await searchFor('terra');
   expect(await cited()).toEqual([]);
